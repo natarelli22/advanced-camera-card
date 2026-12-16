@@ -13,7 +13,7 @@ describe('isMediaWithinDates', () => {
     expect(isMediaWithinDates(media, rangeStart, rangeEnd)).toBe(false);
   });
 
-  it('should always match media without start or end date', () => {
+  it('should always match media without a start or end time', () => {
     expect(isMediaWithinDates(createRichBrowseMedia(), undefined, undefined)).toBe(true);
   });
 
@@ -27,8 +27,40 @@ describe('isMediaWithinDates', () => {
     );
   });
 
+  it('should match media still running at the start of a range without an end', () => {
+    const media = createRichBrowseMedia({
+      _metadata: {
+        startTime: new Date('2024-11-19T00:00:00'),
+        endTime: new Date('2024-11-19T23:59:59'),
+      },
+    });
+
+    expect(isMediaWithinDates(media, rangeStart)).toBe(true);
+    expect(isMediaWithinDates(media, new Date('2024-11-20T00:00:00'))).toBe(false);
+  });
+
+  it('should match media without an end time only from the start of a range without an end', () => {
+    const media = createRichBrowseMedia({
+      _metadata: { startTime: new Date('2024-11-19T07:30:00') },
+    });
+
+    expect(isMediaWithinDates(media, rangeStart)).toBe(true);
+    expect(isMediaWithinDates(media, rangeEnd)).toBe(false);
+  });
+
   it('should match when ranges overlap', () => {
     expect(isMediaWithinDates(createRichBrowseMedia(), rangeStart, rangeEnd)).toBe(true);
+  });
+
+  it('should match media without an end time only when it starts within the time range', () => {
+    const media = createRichBrowseMedia({
+      _metadata: { startTime: new Date('2024-11-19T07:30:00') },
+    });
+
+    expect(isMediaWithinDates(media, rangeStart, rangeEnd)).toBe(true);
+    expect(isMediaWithinDates(media, sub(rangeStart, { days: 1 }), rangeStart)).toBe(
+      false,
+    );
   });
 
   it('should not match when ranges do not overlap', () => {
@@ -44,8 +76,8 @@ describe('isMediaWithinDates', () => {
   it('should match a folder/media when start is provided without end and media ends after start', () => {
     const folderMedia = createRichBrowseMedia({
       _metadata: {
-        startDate: new Date('2024-11-19T00:00:00'),
-        endDate: new Date('2024-11-19T23:59:59'),
+        startTime: new Date('2024-11-19T00:00:00'),
+        endTime: new Date('2024-11-19T23:59:59'),
       },
     });
     // Querying after 12:00 should match today's folder because endDate >= 12:00
@@ -61,8 +93,8 @@ describe('isMediaWithinDates', () => {
   it('should not match when media ended before start date', () => {
     const clipMedia = createRichBrowseMedia({
       _metadata: {
-        startDate: new Date('2024-11-19T08:00:00'),
-        endDate: new Date('2024-11-19T08:05:00'),
+        startTime: new Date('2024-11-19T08:00:00'),
+        endTime: new Date('2024-11-19T08:05:00'),
       },
     });
     expect(

@@ -5,7 +5,6 @@ import { UnifiedQuery } from './unified-query';
 interface RebuildOptions {
   start?: Date;
   end?: Date;
-  limit?: number;
 }
 
 /**
@@ -14,57 +13,31 @@ interface RebuildOptions {
  * CameraManager).
  */
 export class UnifiedQueryTransformer {
-  static stripTimeRange(query: UnifiedQuery): UnifiedQuery {
-    const nodes = query.getNodes().map((node) => {
-      if (node.source !== QuerySource.Camera) {
-        return node;
-      }
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { start, end, ...rest } = node;
-      return rest;
-    });
-    return new UnifiedQuery(nodes);
-  }
-
-  static stripLimits(query: UnifiedQuery): UnifiedQuery {
-    const nodes = query.getNodes().map((node) => {
-      if (node.source !== QuerySource.Camera) {
-        return node;
-      }
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { limit, ...rest } = node;
-      return rest;
-    });
-    return new UnifiedQuery(nodes);
+  static stripTimeRangeAndSpan(query: UnifiedQuery): UnifiedQuery {
+    return query
+      .mapNodes((node) => {
+        const stripped = { ...node };
+        delete stripped.start;
+        delete stripped.end;
+        return stripped;
+      })
+      .cloneWithSpan(null);
   }
 
   static rebuildQuery(query: UnifiedQuery, options: RebuildOptions): UnifiedQuery {
-    const commonOptions = {
-      ...(options?.start && { start: options.start }),
-      ...(options?.end && { end: options.end }),
-      ...(options?.limit !== undefined && { limit: options.limit }),
+    const timeRange = {
+      ...(options.start && { start: options.start }),
+      ...(options.end && { end: options.end }),
     };
-    const nodes = query.getNodes().map((node) => {
-      if (node.source === QuerySource.Camera) {
-        return {
-          ...node,
-          ...commonOptions,
-        };
-      }
-      return node;
-    });
-    return new UnifiedQuery(nodes);
+    return query.mapNodes((node) => ({ ...node, ...timeRange }));
   }
 
   static convertToClips(query: UnifiedQuery): UnifiedQuery {
-    const nodes = query
-      .getNodes()
-      .map((node) =>
-        node.source === QuerySource.Camera && CameraQueryClassifier.isEventQuery(node)
-          ? { ...node, hasClip: true, hasSnapshot: undefined }
-          : node,
-      );
-    return new UnifiedQuery(nodes);
+    return query.mapNodes((node) =>
+      node.source === QuerySource.Camera && CameraQueryClassifier.isEventQuery(node)
+        ? { ...node, hasClip: true, hasSnapshot: undefined }
+        : node,
+    );
   }
 
   static filterByCamera(query: UnifiedQuery, cameraID: string): UnifiedQuery {
@@ -77,6 +50,6 @@ export class UnifiedQueryTransformer {
         ...node,
         cameraIDs: new Set([cameraID]),
       }));
-    return new UnifiedQuery(nodes);
+    return new UnifiedQuery({ nodes });
   }
 }

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mock } from 'vitest-mock-extended';
 
 import { CameraManagerStore } from '../../../src/camera-manager/store';
 import { TPLinkCameraManagerEngine } from '../../../src/camera-manager/tplink/engine-tplink';
@@ -29,9 +28,8 @@ import {
 } from '../../../src/ha/browse-media/types';
 import { BrowseMediaWalker } from '../../../src/ha/browse-media/walker';
 import type { EntityRegistryManager } from '../../../src/ha/registry/entity/types';
-import type { ResolvedMediaCache } from '../../../src/ha/resolved-media';
 import { homeAssistantWSRequest } from '../../../src/ha/ws-request';
-import { QuerySource } from '../../../src/query-source';
+import { QuerySource, type Limited } from '../../../src/query-source';
 import { createCameraConfig } from '../../config/test-utils';
 import { EntityRegistryManagerMock } from '../../ha/registry/entity/mock';
 import {
@@ -198,14 +196,12 @@ const TEST_FILES: BrowseMedia = {
 const createEngine = (options?: {
   entityRegistryManager?: EntityRegistryManager;
   browseMediaManager?: BrowseMediaWalker;
-  resolvedMediaCache?: ResolvedMediaCache;
   requestCache?: CameraManagerRequestCache;
 }): TPLinkCameraManagerEngine => {
   return new TPLinkCameraManagerEngine(
     options?.entityRegistryManager ?? new EntityRegistryManagerMock(),
     createHASSManager(),
     options?.browseMediaManager ?? new BrowseMediaWalker(),
-    options?.resolvedMediaCache ?? mock<ResolvedMediaCache>(),
     options?.requestCache ?? new CameraManagerRequestCache(),
   );
 };
@@ -242,6 +238,7 @@ const createStoreWithTPLinkCamera = async (
     }),
   );
   store.addCamera(camera);
+  vi.mocked(homeAssistantWSRequest).mockClear();
   return store;
 };
 
@@ -429,6 +426,7 @@ describe('TPLinkCameraManagerEngine', () => {
       );
       const store = new CameraManagerStore();
       store.addCamera(camera);
+      vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(TEST_CAMERAS);
 
       const results = await engine.getEvents(createHASS(), store, {
         source: QuerySource.Camera,
@@ -504,7 +502,7 @@ describe('TPLinkCameraManagerEngine', () => {
       };
 
       const results = await engine.getEvents(createHASS(), store, query, {
-        useCache: false,
+        allowCached: false,
       });
 
       const firstResult = Array.from(
@@ -519,24 +517,24 @@ describe('TPLinkCameraManagerEngine', () => {
       const firstItem = firstResult.browseMedia[0];
       expect(firstItem._metadata).toEqual({
         cameraID: 'tapo_office',
-        startDate: new Date(2024, 10, 4, 21, 40, 0),
-        endDate: new Date(2024, 10, 4, 21, 40, 30),
+        startTime: new Date(2024, 10, 4, 21, 40, 0),
+        endTime: new Date(2024, 10, 4, 21, 40, 30),
       });
 
       // Second item parsed from title "21:30:00 - 21:35:00" relative to directory 2024-11-04
       const secondItem = firstResult.browseMedia[1];
       expect(secondItem._metadata).toEqual({
         cameraID: 'tapo_office',
-        startDate: new Date(2024, 10, 4, 21, 30, 0),
-        endDate: new Date(2024, 10, 4, 21, 35, 0),
+        startTime: new Date(2024, 10, 4, 21, 30, 0),
+        endTime: new Date(2024, 10, 4, 21, 35, 0),
       });
 
       // Third item parsed from URL params
       const thirdItem = firstResult.browseMedia[2];
       expect(thirdItem._metadata).toEqual({
         cameraID: 'tapo_office',
-        startDate: new Date(1730755200 * 1000),
-        endDate: new Date(1730755500 * 1000),
+        startTime: new Date(1730755200 * 1000),
+        endTime: new Date(1730755500 * 1000),
         thumbnailOverride: 'https://thumbnail.local/1.jpg',
       });
       expect(thirdItem.media_class).toBe('video');
@@ -578,9 +576,10 @@ describe('TPLinkCameraManagerEngine', () => {
       vi.mocked(homeAssistantWSRequest)
         .mockResolvedValueOnce(TEST_CAMERAS)
         .mockResolvedValueOnce(TEST_DIRECTORIES)
+        .mockResolvedValueOnce(TEST_FILES)
         .mockResolvedValueOnce(TEST_FILES);
 
-      const query: EventQuery = {
+      const query: Limited<EventQuery> = {
         source: QuerySource.Camera,
         type: QueryType.Event,
         cameraIDs: new Set(['tapo_office']),
@@ -588,7 +587,7 @@ describe('TPLinkCameraManagerEngine', () => {
       };
 
       const results = await engine.getEvents(createHASS(), store, query, {
-        useCache: false,
+        allowCached: false,
       });
 
       const firstResult = Array.from(
@@ -617,7 +616,7 @@ describe('TPLinkCameraManagerEngine', () => {
       };
 
       const resultsMap = await engine.getEvents(createHASS(), store, query, {
-        useCache: false,
+        allowCached: false,
       });
       const results = Array.from(
         resultsMap?.values() ?? [],
@@ -658,14 +657,15 @@ describe('TPLinkCameraManagerEngine', () => {
       const engine = createEngine();
       const store = createStore();
       const cameraIDs = new Set(['camera_1', 'camera_2']);
-      const query: PartialRecordingQuery = { limit: 50 };
+      const start = new Date('2024-11-04T00:00:00');
+      const query: PartialRecordingQuery = { start };
 
       expect(engine.generateDefaultRecordingQuery(store, cameraIDs, query)).toEqual([
         {
           source: QuerySource.Camera,
           type: QueryType.Recording,
           cameraIDs: cameraIDs,
-          limit: 50,
+          start,
         },
       ]);
     });
@@ -709,7 +709,7 @@ describe('TPLinkCameraManagerEngine', () => {
       };
 
       const results = await engine.getRecordings(createHASS(), store, query, {
-        useCache: false,
+        allowCached: false,
       });
 
       const firstResult = Array.from(
@@ -765,7 +765,7 @@ describe('TPLinkCameraManagerEngine', () => {
       };
 
       const results = await engine.getRecordings(createHASS(), store, query, {
-        useCache: false,
+        allowCached: false,
       });
 
       expect(results?.size ?? 0).toBe(0);
@@ -791,7 +791,7 @@ describe('TPLinkCameraManagerEngine', () => {
       };
 
       const resultsMap = await engine.getRecordings(createHASS(), store, query, {
-        useCache: false,
+        allowCached: false,
       });
       const results = Array.from(
         resultsMap?.values() ?? [],
@@ -937,7 +937,7 @@ describe('TPLinkCameraManagerEngine', () => {
       };
 
       const results = await engine.getRecordingSegments(createHASS(), store, query, {
-        useCache: false,
+        allowCached: false,
       });
 
       expect(results).not.toBeNull();
@@ -969,7 +969,7 @@ describe('TPLinkCameraManagerEngine', () => {
       };
 
       const results = await engine.getRecordingSegments(createHASS(), store, query, {
-        useCache: false,
+        allowCached: false,
       });
 
       expect(results?.size ?? 0).toBe(0);
@@ -1047,7 +1047,7 @@ describe('TPLinkCameraManagerEngine', () => {
           type: QueryType.MediaMetadata,
           cameraIDs: new Set(['tapo_office']),
         },
-        { useCache: false },
+        { allowCached: false },
       );
 
       const firstResult = Array.from(metadata?.values() ?? [])[0];
@@ -1302,7 +1302,7 @@ describe('TPLinkCameraManagerEngine', () => {
           type: QueryType.MediaMetadata,
           cameraIDs: new Set(['cozinha']),
         },
-        { useCache: false },
+        { allowCached: false },
       );
 
       const firstResult = Array.from(metadata?.values() ?? [])[0];
@@ -1348,7 +1348,7 @@ describe('TPLinkCameraManagerEngine', () => {
           type: QueryType.MediaMetadata,
           cameraIDs: new Set(['cozinha']),
         },
-        { useCache: false },
+        { allowCached: false },
       );
 
       const firstResult = Array.from(metadata?.values() ?? [])[0];
@@ -1445,7 +1445,7 @@ describe('TPLinkCameraManagerEngine', () => {
         can_expand: true,
         thumbnail: null,
       });
-      expect(parsed1?.startDate).toEqual(new Date(2024, 10, 4, 0, 0, 0));
+      expect(parsed1?.startTime).toEqual(new Date(2024, 10, 4, 0, 0, 0));
 
       const parsed2 = engine._tplinkDirectoryMetadataGenerator('tapo_office', {
         title: '2024-11-05',
@@ -1457,7 +1457,7 @@ describe('TPLinkCameraManagerEngine', () => {
         can_expand: true,
         thumbnail: null,
       });
-      expect(parsed2?.startDate).toEqual(new Date(2024, 10, 5, 0, 0, 0));
+      expect(parsed2?.startTime).toEqual(new Date(2024, 10, 5, 0, 0, 0));
 
       const parsed3 = engine._tplinkDirectoryMetadataGenerator('tapo_office', {
         title: '05/11/2024',
@@ -1469,7 +1469,7 @@ describe('TPLinkCameraManagerEngine', () => {
         can_expand: true,
         thumbnail: null,
       });
-      expect(parsed3?.startDate).toEqual(new Date(2024, 10, 5, 0, 0, 0));
+      expect(parsed3?.startTime).toEqual(new Date(2024, 10, 5, 0, 0, 0));
     });
   });
 
@@ -1521,7 +1521,7 @@ describe('TPLinkCameraManagerEngine', () => {
         thumbnail: null,
         _metadata: {
           cameraID: 'tapo_office',
-          startDate: new Date(2024, 10, 4),
+          startTime: new Date(2024, 10, 4),
         },
       };
 
@@ -1562,7 +1562,7 @@ describe('TPLinkCameraManagerEngine', () => {
         thumbnail: null,
         _metadata: {
           cameraID: 'tapo_office',
-          startDate: new Date(2024, 10, 4),
+          startTime: new Date(2024, 10, 4),
         },
       };
 
@@ -1582,8 +1582,8 @@ describe('TPLinkCameraManagerEngine', () => {
         parent,
       );
 
-      expect(result?.startDate).toEqual(new Date(1730755200 * 1000));
-      expect(result?.endDate).toEqual(new Date(1730755500 * 1000));
+      expect(result?.startTime).toEqual(new Date(1730755200 * 1000));
+      expect(result?.endTime).toEqual(new Date(1730755500 * 1000));
       expect(result?.thumbnailOverride).toBe('https://thumb.local');
     });
 
@@ -1606,7 +1606,7 @@ describe('TPLinkCameraManagerEngine', () => {
         thumbnail: null,
         _metadata: {
           cameraID: 'tapo_office',
-          startDate: new Date(2024, 10, 4),
+          startTime: new Date(2024, 10, 4),
         },
       };
 
@@ -1625,8 +1625,8 @@ describe('TPLinkCameraManagerEngine', () => {
         parent,
       );
 
-      expect(result?.startDate).toEqual(new Date(2024, 10, 4, 21, 0, 0));
-      expect(result?.endDate).toEqual(new Date(2024, 10, 4, 21, 5, 0));
+      expect(result?.startTime).toEqual(new Date(2024, 10, 4, 21, 0, 0));
+      expect(result?.endTime).toEqual(new Date(2024, 10, 4, 21, 5, 0));
     });
 
     it('should handle title with invalid end time by falling back to positive duration', () => {
@@ -1648,7 +1648,7 @@ describe('TPLinkCameraManagerEngine', () => {
         thumbnail: null,
         _metadata: {
           cameraID: 'tapo_office',
-          startDate: new Date(2024, 10, 4),
+          startTime: new Date(2024, 10, 4),
         },
       };
 
@@ -1667,8 +1667,8 @@ describe('TPLinkCameraManagerEngine', () => {
         parent,
       );
 
-      expect(result?.startDate).toEqual(new Date(2024, 10, 4, 21, 0, 0));
-      expect(result?.endDate).toEqual(new Date(2024, 10, 4, 21, 0, 30));
+      expect(result?.startTime).toEqual(new Date(2024, 10, 4, 21, 0, 0));
+      expect(result?.endTime).toEqual(new Date(2024, 10, 4, 21, 0, 30));
     });
 
     it('should parse filename with camera entity prefix and repeated timestamps', () => {
@@ -1690,7 +1690,7 @@ describe('TPLinkCameraManagerEngine', () => {
         thumbnail: null,
         _metadata: {
           cameraID: 'tapo_office',
-          startDate: new Date(2026, 8, 12),
+          startTime: new Date(2026, 8, 12),
         },
       };
 
@@ -1711,8 +1711,8 @@ describe('TPLinkCameraManagerEngine', () => {
         parent,
       );
 
-      expect(result?.startDate).toEqual(new Date(2026, 8, 12, 14, 39, 55));
-      expect(result?.endDate).toEqual(new Date(2026, 8, 12, 14, 40, 11));
+      expect(result?.startTime).toEqual(new Date(2026, 8, 12, 14, 39, 55));
+      expect(result?.endTime).toEqual(new Date(2026, 8, 12, 14, 40, 11));
     });
 
     it('should parse unix timestamp range format in content id', () => {
@@ -1734,7 +1734,7 @@ describe('TPLinkCameraManagerEngine', () => {
         thumbnail: null,
         _metadata: {
           cameraID: 'tapo_office',
-          startDate: new Date(2024, 8, 11),
+          startTime: new Date(2024, 8, 11),
         },
       };
 
@@ -1753,8 +1753,8 @@ describe('TPLinkCameraManagerEngine', () => {
         parent,
       );
 
-      expect(result?.startDate).toEqual(new Date(1726097713 * 1000));
-      expect(result?.endDate).toEqual(new Date(1726097740 * 1000));
+      expect(result?.startTime).toEqual(new Date(1726097713 * 1000));
+      expect(result?.endTime).toEqual(new Date(1726097740 * 1000));
     });
 
     it('should parse Tapo Care Backup filename format with formatted title and duration', () => {
@@ -1776,7 +1776,7 @@ describe('TPLinkCameraManagerEngine', () => {
         thumbnail: null,
         _metadata: {
           cameraID: 'sala_02',
-          startDate: new Date(2026, 8, 11),
+          startTime: new Date(2026, 8, 11),
         },
       };
 
@@ -1796,8 +1796,8 @@ describe('TPLinkCameraManagerEngine', () => {
         },
         parent,
       );
-      expect(res1?.startDate).toEqual(new Date(2026, 8, 11, 23, 35, 13));
-      expect(res1?.endDate).toEqual(new Date(2026, 8, 11, 23, 35, 43));
+      expect(res1?.startTime).toEqual(new Date(2026, 8, 11, 23, 35, 13));
+      expect(res1?.endTime).toEqual(new Date(2026, 8, 11, 23, 35, 43));
       expect(res1?.thumbnailOverride).toBe('https://thumb.local/1.jpg');
 
       // 2. 2026-09-11_23-36-07_0_0bf7beb817.mp4
@@ -1816,8 +1816,8 @@ describe('TPLinkCameraManagerEngine', () => {
         },
         parent,
       );
-      expect(res2?.startDate).toEqual(new Date(2026, 8, 11, 23, 36, 7));
-      expect(res2?.endDate).toEqual(new Date(2026, 8, 11, 23, 36, 37));
+      expect(res2?.startTime).toEqual(new Date(2026, 8, 11, 23, 36, 7));
+      expect(res2?.endTime).toEqual(new Date(2026, 8, 11, 23, 36, 37));
 
       // 3. 2026-09-11_23-36-42_0_09495ef5f9 with raw filename as title (without parent metadata)
       const res3 = engine._tplinkFileMetadataGenerator(
@@ -1835,8 +1835,8 @@ describe('TPLinkCameraManagerEngine', () => {
         },
         undefined,
       );
-      expect(res3?.startDate).toEqual(new Date(2026, 8, 11, 23, 36, 42));
-      expect(res3?.endDate).toEqual(new Date(2026, 8, 11, 23, 37, 12));
+      expect(res3?.startTime).toEqual(new Date(2026, 8, 11, 23, 36, 42));
+      expect(res3?.endTime).toEqual(new Date(2026, 8, 11, 23, 37, 12));
     });
 
     it('should parse hyphen-separated time range in title', () => {
@@ -1858,7 +1858,7 @@ describe('TPLinkCameraManagerEngine', () => {
         thumbnail: null,
         _metadata: {
           cameraID: 'sala_02',
-          startDate: new Date(2026, 8, 11),
+          startTime: new Date(2026, 8, 11),
         },
       };
 
@@ -1877,8 +1877,8 @@ describe('TPLinkCameraManagerEngine', () => {
         parent,
       );
 
-      expect(result?.startDate).toEqual(new Date(2026, 8, 11, 23, 35, 13));
-      expect(result?.endDate).toEqual(new Date(2026, 8, 11, 23, 35, 43));
+      expect(result?.startTime).toEqual(new Date(2026, 8, 11, 23, 35, 13));
+      expect(result?.endTime).toEqual(new Date(2026, 8, 11, 23, 35, 43));
     });
   });
 
@@ -2054,7 +2054,7 @@ describe('TPLinkCameraManagerEngine', () => {
       };
 
       const results = await engine.getEvents(createHASS(), store, query, {
-        useCache: false,
+        allowCached: false,
       });
 
       const firstResult = Array.from(
@@ -2062,7 +2062,7 @@ describe('TPLinkCameraManagerEngine', () => {
       )[0] as TPLinkEventQueryResults;
 
       expect(firstResult.browseMedia.length).toBe(1);
-      expect(firstResult.browseMedia[0]._metadata?.startDate).toEqual(
+      expect(firstResult.browseMedia[0]._metadata?.startTime).toEqual(
         new Date(2026, 8, 11, 23, 35, 13),
       );
     });
@@ -2184,7 +2184,7 @@ describe('TPLinkCameraManagerEngine', () => {
       };
 
       const results = await engine.getEvents(hass, store, query, {
-        useCache: false,
+        allowCached: false,
       });
 
       const firstResult = Array.from(
@@ -2192,7 +2192,7 @@ describe('TPLinkCameraManagerEngine', () => {
       )[0] as TPLinkEventQueryResults;
 
       expect(firstResult.browseMedia.length).toBe(1);
-      expect(firstResult.browseMedia[0]._metadata?.startDate).toEqual(
+      expect(firstResult.browseMedia[0]._metadata?.startTime).toEqual(
         new Date(2026, 8, 11, 23, 35, 13),
       );
     });
@@ -2292,7 +2292,7 @@ describe('TPLinkCameraManagerEngine', () => {
       };
 
       const results = await engine.getEvents(hass, store, query, {
-        useCache: false,
+        allowCached: false,
       });
 
       const firstResult = Array.from(
@@ -2300,7 +2300,7 @@ describe('TPLinkCameraManagerEngine', () => {
       )[0] as TPLinkEventQueryResults;
 
       expect(firstResult.browseMedia.length).toBe(1);
-      expect(firstResult.browseMedia[0]._metadata?.startDate).toEqual(
+      expect(firstResult.browseMedia[0]._metadata?.startTime).toEqual(
         new Date(2026, 8, 12, 10, 0, 0),
       );
     });
@@ -2484,7 +2484,7 @@ describe('TPLinkCameraManagerEngine', () => {
           type: QueryType.MediaMetadata,
           cameraIDs: new Set(['sala_01']),
         },
-        { useCache: false },
+        { allowCached: false },
       );
 
       const metaResult = Array.from(metadata?.values() ?? [])[0];
@@ -2503,17 +2503,17 @@ describe('TPLinkCameraManagerEngine', () => {
         cameraIDs: new Set(['sala_01']),
       };
       const eventResults = await engine.getEvents(hass, store, eventQuery, {
-        useCache: false,
+        allowCached: false,
       });
       const firstEventResult = Array.from(
         eventResults?.values() ?? [],
       )[0] as TPLinkEventQueryResults;
 
       expect(firstEventResult.browseMedia.length).toBe(2);
-      expect(firstEventResult.browseMedia[0]._metadata?.startDate).toEqual(
+      expect(firstEventResult.browseMedia[0]._metadata?.startTime).toEqual(
         new Date(2026, 8, 27, 10, 30, 0),
       );
-      expect(firstEventResult.browseMedia[1]._metadata?.startDate).toEqual(
+      expect(firstEventResult.browseMedia[1]._metadata?.startTime).toEqual(
         new Date(2026, 8, 27, 10, 0, 0),
       );
 
@@ -2530,14 +2530,14 @@ describe('TPLinkCameraManagerEngine', () => {
         cameraIDs: new Set(['sala_01']),
       };
       const recResults = await engine.getRecordings(hass, store, recordingQuery, {
-        useCache: false,
+        allowCached: false,
       });
       const firstRecResult = Array.from(
         recResults?.values() ?? [],
       )[0] as TPLinkRecordingQueryResults;
 
       expect(firstRecResult.browseMedia.length).toBe(1);
-      expect(firstRecResult.browseMedia[0]._metadata?.startDate).toEqual(
+      expect(firstRecResult.browseMedia[0]._metadata?.startTime).toEqual(
         new Date(2026, 8, 27, 11, 0, 0),
       );
     });
@@ -2631,7 +2631,7 @@ describe('TPLinkCameraManagerEngine', () => {
           type: QueryType.MediaMetadata,
           cameraIDs: new Set(['sala_fallback']),
         },
-        { useCache: false },
+        { allowCached: false },
       );
 
       const metaResult = Array.from(metadata?.values() ?? [])[0];
@@ -2649,14 +2649,14 @@ describe('TPLinkCameraManagerEngine', () => {
         cameraIDs: new Set(['sala_fallback']),
       };
       const eventResults = await engine.getEvents(hass, store, eventQuery, {
-        useCache: false,
+        allowCached: false,
       });
       const firstEventResult = Array.from(
         eventResults?.values() ?? [],
       )[0] as TPLinkEventQueryResults;
 
       expect(firstEventResult.browseMedia.length).toBe(1);
-      expect(firstEventResult.browseMedia[0]._metadata?.startDate).toEqual(
+      expect(firstEventResult.browseMedia[0]._metadata?.startTime).toEqual(
         new Date(2026, 8, 27, 8, 15, 0),
       );
     });
@@ -2855,14 +2855,14 @@ describe('TPLinkCameraManagerEngine', () => {
         cameraIDs: new Set(['sala_empty_cold']),
       };
       const eventResults = await engine.getEvents(hass, store, eventQuery, {
-        useCache: false,
+        allowCached: false,
       });
       const firstEventResult = Array.from(
         eventResults?.values() ?? [],
       )[0] as TPLinkEventQueryResults;
 
       expect(firstEventResult.browseMedia.length).toBe(1);
-      expect(firstEventResult.browseMedia[0]._metadata?.startDate).toEqual(
+      expect(firstEventResult.browseMedia[0]._metadata?.startTime).toEqual(
         new Date(2026, 8, 27, 12, 0, 0),
       );
 
@@ -2880,14 +2880,14 @@ describe('TPLinkCameraManagerEngine', () => {
         cameraIDs: new Set(['sala_empty_cold']),
       };
       const recResults = await engine.getRecordings(hass, store, recQuery, {
-        useCache: false,
+        allowCached: false,
       });
       const firstRecResult = Array.from(
         recResults?.values() ?? [],
       )[0] as TPLinkRecordingQueryResults;
 
       expect(firstRecResult.browseMedia.length).toBe(1);
-      expect(firstRecResult.browseMedia[0]._metadata?.startDate).toEqual(
+      expect(firstRecResult.browseMedia[0]._metadata?.startTime).toEqual(
         new Date(2026, 8, 27, 12, 30, 0),
       );
     });

@@ -11,7 +11,6 @@ import { Engine } from '../../src/camera-manager/types.js';
 import type { CardWideConfig } from '../../src/config/schema/types.js';
 import type { DeviceRegistryManager } from '../../src/ha/registry/device';
 import type { EntityRegistryManager } from '../../src/ha/registry/entity/types.js';
-import type { ResolvedMediaCache } from '../../src/ha/resolved-media.js';
 import { createCameraConfig } from '../config/test-utils';
 import { EntityRegistryManagerMock } from '../ha/registry/entity/mock.js';
 import {
@@ -246,7 +245,6 @@ describe('createEngine()', () => {
     expect(
       await createFactory().createEngine(Engine.Generic, {
         hassManager: createHASSManager(),
-        resolvedMediaCache: mock<ResolvedMediaCache>(),
       }),
     ).toBeInstanceOf(GenericCameraManagerEngine);
   });
@@ -254,7 +252,6 @@ describe('createEngine()', () => {
     expect(
       await createFactory().createEngine(Engine.Frigate, {
         hassManager: createHASSManager(),
-        resolvedMediaCache: mock<ResolvedMediaCache>(),
       }),
     ).toBeInstanceOf(FrigateCameraManagerEngine);
   });
@@ -262,7 +259,6 @@ describe('createEngine()', () => {
     expect(
       await createFactory().createEngine(Engine.MotionEye, {
         hassManager: createHASSManager(),
-        resolvedMediaCache: mock<ResolvedMediaCache>(),
       }),
     ).toBeInstanceOf(MotionEyeCameraManagerEngine);
   });
@@ -270,7 +266,6 @@ describe('createEngine()', () => {
     expect(
       await createFactory().createEngine(Engine.Reolink, {
         hassManager: createHASSManager(),
-        resolvedMediaCache: mock<ResolvedMediaCache>(),
       }),
     ).toBeInstanceOf(ReolinkCameraManagerEngine);
   });
@@ -278,7 +273,6 @@ describe('createEngine()', () => {
     expect(
       await createFactory().createEngine(Engine.TPLink, {
         hassManager: createHASSManager(),
-        resolvedMediaCache: mock<ResolvedMediaCache>(),
       }),
     ).toBeInstanceOf(TPLinkCameraManagerEngine);
   });

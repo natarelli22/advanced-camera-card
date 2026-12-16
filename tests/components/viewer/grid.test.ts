@@ -17,7 +17,10 @@ import type { View } from '../../../src/view/view';
 
 // @vitest-environment jsdom
 describe('AdvancedCameraCardViewerGrid', () => {
+  let createdElements: HTMLElement[] = [];
+
   beforeEach(() => {
+    createdElements = [];
     vi.clearAllMocks();
     vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
     vi.stubGlobal('ResizeObserver', ResizeObserverMock);
@@ -25,7 +28,17 @@ describe('AdvancedCameraCardViewerGrid', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
-    document.body.innerHTML = '';
+    for (const el of createdElements) {
+      const customEl = el as unknown as { disconnectedCallback?: () => void };
+      if (
+        typeof customEl.disconnectedCallback === 'function' &&
+        el.isConnected === false
+      ) {
+        customEl.disconnectedCallback();
+      }
+      el.remove();
+    }
+    createdElements = [];
   });
 
   const createGrid = (options?: {
@@ -69,6 +82,7 @@ describe('AdvancedCameraCardViewerGrid', () => {
     const carousel2 = document.createElement(
       'advanced-camera-card-viewer-carousel',
     ) as AdvancedCameraCardViewerCarousel;
+    createdElements.push(grid, carousel1, carousel2);
     carousel2.viewFilterCameraID = 'camera2';
     carousel2.pause = vi.fn();
     carousel2.play = vi.fn();

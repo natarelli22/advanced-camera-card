@@ -3,19 +3,19 @@ import { DataSet } from 'vis-data';
 import type { IdType, TimelineItem, TimelineWindow } from 'vis-timeline/esnext';
 
 import type { CameraManager } from '../../camera-manager/manager';
+import type { RecordingSegment } from '../../camera-manager/types';
+import type { FoldersManager } from '../../card-controller/folders/manager';
+import type { ConditionStateManagerReadonlyInterface } from '../../condition-trigger/conditions/types';
+import type { FolderConfig } from '../../config/schema/folders';
+import { errorToConsole } from '../../utils/basic.js';
+import { capEndDate } from '../../utils/date/cap-end-date';
 import {
   compressRanges,
   ExpiringMemoryRangeSet,
   MemoryRangeSet,
   type DateRange,
-} from '../../camera-manager/range';
-import type { RecordingSegment } from '../../camera-manager/types';
-import { capEndDate } from '../../camera-manager/utils/cap-end-date';
-import { convertRangeToCacheFriendlyTimes } from '../../camera-manager/utils/range-to-cache-friendly';
-import type { FoldersManager } from '../../card-controller/folders/manager';
-import type { ConditionStateManagerReadonlyInterface } from '../../condition-trigger/conditions/types';
-import type { FolderConfig } from '../../config/schema/folders';
-import { errorToConsole } from '../../utils/basic.js';
+} from '../../utils/date/range';
+import { convertRangeToCacheFriendlyTimes } from '../../utils/date/range-to-cache-friendly';
 import type {
   EventViewMedia,
   ReviewViewMedia,
@@ -95,7 +95,7 @@ export class TimelineDataSource {
   private _cache = new ExpiringMemoryRangeSet();
 
   private _showRecordings: boolean;
-  private _chunkHours: number;
+  private _chunkHours?: number;
 
   // The "shape" of the query, a UnifiedQuery without time ranges. Determines
   // the groups/structure of the timeline.
@@ -107,7 +107,7 @@ export class TimelineDataSource {
     conditionStateManager: ConditionStateManagerReadonlyInterface,
     shape: UnifiedQuery,
     showRecordings: boolean,
-    chunkHours = 24,
+    chunkHours?: number,
   ) {
     this._cameraManager = cameraManager;
     this._builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
@@ -124,11 +124,11 @@ export class TimelineDataSource {
   }
 
   get chunkHours(): number {
-    return this._chunkHours;
+    return this._chunkHours ?? 24;
   }
 
   public setChunkHours(chunkHours?: number): void {
-    this._chunkHours = chunkHours ?? 24;
+    this._chunkHours = chunkHours;
   }
 
   get dataset(): DataSet<AdvancedCameraCardTimelineItem> {
@@ -305,9 +305,10 @@ export class TimelineDataSource {
     window: TimelineWindow,
     options?: { force?: boolean },
   ): Promise<void> {
-    const cacheFriendlyWindow = convertRangeToCacheFriendlyTimes(window, {
-      chunkHours: this._chunkHours,
-    });
+    const cacheFriendlyWindow = convertRangeToCacheFriendlyTimes(
+      window,
+      this._chunkHours !== undefined ? { chunkHours: this._chunkHours } : undefined,
+    );
     this._prune(cacheFriendlyWindow);
 
     try {

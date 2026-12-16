@@ -145,7 +145,7 @@ export const syncGridResultsForTargetTime = async (
         };
 
         const queriedMedia = await cameraManager.executeMediaQueries([query], {
-          useCache: true,
+          allowCached: true,
         });
         if (queriedMedia && queriedMedia.length > 0) {
           additionalMedia.push(...queriedMedia);

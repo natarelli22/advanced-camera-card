@@ -16,6 +16,10 @@
   aspect-ratio: var(--advanced-camera-card-camera-aspect-ratio, 16 / 9);
 }
 
+:host([grid-id]) {
+  border-radius: var(--advanced-camera-card-border-radius-final);
+}
+
 // When the carousel is not part of a grid ensure its height matches its
 // container.
 :host(:not([grid-id])) {

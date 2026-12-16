@@ -4,7 +4,8 @@ import { orderBy } from 'lodash-es';
 import type { HASSManagerReadonlyInterface } from '../../card-controller/hass/types';
 import type { CameraConfig } from '../../config/schema/cameras';
 import { getViewMediaFromBrowseMediaArray } from '../../ha/browse-media/browse-media-to-view-media';
-import { sortMostRecentFirst, sortOldestFirst } from '../../ha/browse-media/sort';
+import { getBrowseMediaSortKey } from '../../ha/browse-media/item';
+import { createOpeningOrder } from '../../ha/browse-media/opening-order';
 import {
   BROWSE_MEDIA_CACHE_SECONDS,
   BrowseMediaCache,
@@ -13,17 +14,26 @@ import {
   type BrowseMediaMetadata,
   type RichBrowseMedia,
 } from '../../ha/browse-media/types';
-import type { BrowseMediaWalker } from '../../ha/browse-media/walker';
+import type {
+  BrowseMediaTargetConfig,
+  BrowseMediaWalker,
+} from '../../ha/browse-media/walker';
 import { isMediaWithinDates } from '../../ha/browse-media/within-dates';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
-import type { ResolvedMediaCache } from '../../ha/resolved-media';
 import type { HomeAssistant } from '../../ha/types';
-import { hasUnsupportedFilters, QuerySource } from '../../query-source.js';
-import { allPromises, formatDate, isValidDate } from '../../utils/basic';
+import {
+  getItemsBeyondCursor,
+  getTimeRangeBeyondCursor,
+  hasUnsupportedFilters,
+  QuerySource,
+  sortByKeyWithLimit,
+  type Limited,
+} from '../../query-source.js';
+import { allPromises, formatDate } from '../../utils/basic';
+import { isValidDate } from '../../utils/date/validity';
 import { ViewMediaType, type ViewMedia } from '../../view/item';
 import { BrowseMediaCameraManagerEngine } from '../browse-media/engine-browse-media';
 import type { Camera } from '../camera';
-import { CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT } from '../engine';
 import type { CameraManagerReadOnlyConfigStore } from '../store';
 import {
   Engine,
@@ -74,7 +84,6 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     entityRegistryManager: EntityRegistryManager,
     hassManager: HASSManagerReadonlyInterface,
     browseMediaManager: BrowseMediaWalker,
-    resolvedMediaCache: ResolvedMediaCache,
     requestCache: CameraManagerRequestCache,
     eventCallback?: CameraEventCallback,
   ) {
@@ -82,7 +91,6 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       entityRegistryManager,
       hassManager,
       browseMediaManager,
-      resolvedMediaCache,
       requestCache,
       eventCallback,
     );
@@ -161,8 +169,8 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     return isValidDate(parsedDate)
       ? {
           cameraID: cameraID,
-          startDate: startOfDay(parsedDate),
-          endDate: endOfDay(parsedDate),
+          startTime: startOfDay(parsedDate),
+          endTime: endOfDay(parsedDate),
         }
       : null;
   }
@@ -272,7 +280,7 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     // Determine base date for fallback parsing of times (e.g. HH:mm:ss in title)
     const baseDate =
       (startDate && isValidDate(startDate) ? startDate : null) ??
-      parent?._metadata?.startDate ??
+      parent?._metadata?.startTime ??
       (() => {
         const dateMatch =
           media.media_content_id.match(/date=(?<date>\d{4}[-_]\d{2}[-_]\d{2})/) ||
@@ -338,8 +346,8 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
 
     return {
       cameraID: cameraID,
-      startDate: startDate,
-      endDate: endDate,
+      startTime: startDate,
+      endTime: endDate,
       ...(thumbnail && { thumbnailOverride: thumbnail }),
     };
   }
@@ -491,6 +499,13 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
 
     const storagePath = camera.getStoragePath(hass);
 
+    const sortDirectories = (
+      dirs: RichBrowseMedia<BrowseMediaMetadata>[],
+    ): RichBrowseMedia<BrowseMediaMetadata>[] => {
+      const isForward = !!(matchOptions?.start && !matchOptions?.end);
+      return orderBy(dirs, (m) => m._metadata?.startTime, isForward ? 'asc' : 'desc');
+    };
+
     const resolveDirectoriesFromItems = async (
       items: BrowseMedia[],
       fallbackUri: string,
@@ -508,13 +523,11 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       if (matchedCategoryFolders.length > 0) {
         const categoryChildren = await this._browseMediaWalker.walk(
           hass,
-          [
-            {
-              targets: matchedCategoryFolders.map((f) => f.media_content_id),
-            },
-          ],
+          matchedCategoryFolders.map((f) => f.media_content_id),
+          {},
           {
-            ...(engineOptions?.useCache !== false && { cache: this._cache }),
+            cache: this._cache,
+            allowCached: engineOptions?.allowCached,
           },
         );
 
@@ -535,10 +548,7 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
           ) as RichBrowseMedia<BrowseMediaMetadata>[];
 
         if (dateDirectories.length > 0) {
-          const isForward = !!(matchOptions?.start && !matchOptions?.end);
-          return isForward
-            ? sortOldestFirst(dateDirectories)
-            : sortMostRecentFirst(dateDirectories);
+          return sortDirectories(dateDirectories);
         }
 
         const directVideos = (categoryChildren ?? []).filter(
@@ -555,10 +565,10 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
             const daysMap = new Map<string, Date>();
             for (const v of directVideos) {
               const meta = this._tplinkFileMetadataGenerator(camera.getID(), v);
-              if (meta?.startDate && isValidDate(meta.startDate)) {
-                const dayStr = formatDate(meta.startDate);
+              if (meta?.startTime && isValidDate(meta.startTime)) {
+                const dayStr = formatDate(meta.startTime);
                 if (!daysMap.has(dayStr)) {
-                  daysMap.set(dayStr, meta.startDate);
+                  daysMap.set(dayStr, meta.startTime);
                 }
               }
             }
@@ -575,8 +585,8 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
                     can_expand: true,
                     _metadata: {
                       cameraID: camera.getID(),
-                      startDate: startOfDay(date),
-                      endDate: endOfDay(date),
+                      startTime: startOfDay(date),
+                      endTime: endOfDay(date),
                     },
                   }) as RichBrowseMedia<BrowseMediaMetadata>,
               );
@@ -586,25 +596,15 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
           return matchedCategoryFolders.map(
             (f) =>
               ({
-                title: f.title,
-                media_class: 'directory',
-                media_content_type: 'video',
-                media_content_id: f.media_content_id,
-                children_media_class: 'directory',
-                can_play: false,
-                can_expand: true,
+                ...f,
                 _metadata: {
                   cameraID: camera.getID(),
-                  startDate: new Date(0),
-                  endDate: new Date(8640000000000000),
+                  startTime: new Date(0),
+                  endTime: new Date(8640000000000000),
                 },
               }) as RichBrowseMedia<BrowseMediaMetadata>,
           );
         }
-      }
-
-      if (isContinuous) {
-        return null;
       }
 
       const dateFoldersDirect = items
@@ -624,10 +624,7 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
         ) as RichBrowseMedia<BrowseMediaMetadata>[];
 
       if (dateFoldersDirect.length > 0) {
-        const isForward = !!(matchOptions?.start && !matchOptions?.end);
-        return isForward
-          ? sortOldestFirst(dateFoldersDirect)
-          : sortMostRecentFirst(dateFoldersDirect);
+        return sortDirectories(dateFoldersDirect);
       }
 
       const hasDirectVideosInVideos = items.some(
@@ -644,10 +641,10 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
           const daysMap = new Map<string, Date>();
           for (const v of items) {
             const meta = this._tplinkFileMetadataGenerator(camera.getID(), v);
-            if (meta?.startDate && isValidDate(meta.startDate)) {
-              const dayStr = formatDate(meta.startDate);
+            if (meta?.startTime && isValidDate(meta.startTime)) {
+              const dayStr = formatDate(meta.startTime);
               if (!daysMap.has(dayStr)) {
-                daysMap.set(dayStr, meta.startDate);
+                daysMap.set(dayStr, meta.startTime);
               }
             }
           }
@@ -664,8 +661,8 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
                   can_expand: true,
                   _metadata: {
                     cameraID: camera.getID(),
-                    startDate: startOfDay(date),
-                    endDate: endOfDay(date),
+                    startTime: startOfDay(date),
+                    endTime: endOfDay(date),
                   },
                 }) as RichBrowseMedia<BrowseMediaMetadata>,
             );
@@ -683,8 +680,8 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
             can_expand: true,
             _metadata: {
               cameraID: camera.getID(),
-              startDate: new Date(0),
-              endDate: new Date(8640000000000000),
+              startTime: new Date(0),
+              endTime: new Date(8640000000000000),
             },
           } as RichBrowseMedia<BrowseMediaMetadata>,
         ];
@@ -703,102 +700,99 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
         : 'media-source://media_source/local';
 
       // 1. Browse the Cold storage path directly (without calling media-source://tapo_control)
-      const rootContent = await this._browseMediaWalker.walk(
-        hass,
-        [
+      try {
+        const rootContent = await this._browseMediaWalker.walk(
+          hass,
+          [targetUri],
+          {},
           {
-            targets: [targetUri],
+            cache: this._cache,
+            allowCached: engineOptions?.allowCached,
           },
-        ],
-        {
-          ...(engineOptions?.useCache !== false && { cache: this._cache }),
-        },
-      );
-
-      if (rootContent?.length) {
-        // Check if rootContent contains camera subfolders (if storagePath was a shared parent)
-        const matchedCameraFolders = rootContent.filter(
-          (c) =>
-            c.can_expand &&
-            c.title.toLowerCase() !== 'videos' &&
-            c.title.toLowerCase() !== 'thumbs' &&
-            !/^\d{4}[-_]\d{2}[-_]\d{2}$/.test(c.title) &&
-            !/^\d{8}$/.test(c.title) &&
-            isCameraMatch({
-              ...c,
-              _metadata: { cameraName: c.title, title: c.title },
-            } as RichBrowseMedia<BrowseMediaTPLinkCameraMetadata>),
         );
 
-        let cameraFoldersContent = rootContent;
-        let cameraFolderUris = [targetUri];
-
-        if (matchedCameraFolders.length > 0) {
-          cameraFolderUris = matchedCameraFolders.map((f) => f.media_content_id);
-          cameraFoldersContent = await this._browseMediaWalker.walk(
-            hass,
-            [
-              {
-                targets: cameraFolderUris,
-              },
-            ],
-            {
-              ...(engineOptions?.useCache !== false && { cache: this._cache }),
-            },
-          );
-        }
-
-        // Check if cameraFoldersContent has a 'videos' subfolder
-        const videoFolder = cameraFoldersContent.find(
-          (c) => c.can_expand && c.title.toLowerCase() === 'videos',
-        );
-
-        if (videoFolder) {
-          const videosChildren = await this._browseMediaWalker.walk(
-            hass,
-            [
-              {
-                targets: [videoFolder.media_content_id],
-              },
-            ],
-            {
-              ...(engineOptions?.useCache !== false && { cache: this._cache }),
-            },
+        if (rootContent?.length) {
+          // Check if rootContent contains camera subfolders (if storagePath was a shared parent)
+          const matchedCameraFolders = rootContent.filter(
+            (c) =>
+              c.can_expand &&
+              c.title.toLowerCase() !== 'videos' &&
+              c.title.toLowerCase() !== 'thumbs' &&
+              !/^\d{4}[-_]\d{2}[-_]\d{2}$/.test(c.title) &&
+              !/^\d{8}$/.test(c.title) &&
+              isCameraMatch({
+                ...c,
+                _metadata: { cameraName: c.title, title: c.title },
+              } as RichBrowseMedia<BrowseMediaTPLinkCameraMetadata>),
           );
 
-          if (videosChildren?.length) {
+          let cameraFoldersContent = rootContent;
+          let cameraFolderUris = [targetUri];
+
+          if (matchedCameraFolders.length > 0) {
+            cameraFolderUris = matchedCameraFolders.map((f) => f.media_content_id);
+            cameraFoldersContent = await this._browseMediaWalker.walk(
+              hass,
+              cameraFolderUris,
+              {},
+              {
+                cache: this._cache,
+                allowCached: engineOptions?.allowCached,
+              },
+            );
+          }
+
+          // Check if cameraFoldersContent has a 'videos' subfolder
+          const videoFolder = cameraFoldersContent.find(
+            (c) => c.can_expand && c.title.toLowerCase() === 'videos',
+          );
+
+          if (videoFolder) {
+            const videosChildren = await this._browseMediaWalker.walk(
+              hass,
+              [videoFolder.media_content_id],
+              {},
+              {
+                cache: this._cache,
+                allowCached: engineOptions?.allowCached,
+              },
+            );
+
+            if (videosChildren?.length) {
+              const resolved = await resolveDirectoriesFromItems(
+                videosChildren,
+                videoFolder.media_content_id,
+              );
+              if (resolved?.length) {
+                return resolved;
+              }
+            }
+          } else if (cameraFoldersContent?.length) {
             const resolved = await resolveDirectoriesFromItems(
-              videosChildren,
-              videoFolder.media_content_id,
+              cameraFoldersContent,
+              cameraFolderUris[0] ?? targetUri,
             );
             if (resolved?.length) {
               return resolved;
             }
           }
-        } else if (cameraFoldersContent?.length) {
-          const resolved = await resolveDirectoriesFromItems(
-            cameraFoldersContent,
-            cameraFolderUris[0] ?? targetUri,
-          );
-          if (resolved?.length) {
-            return resolved;
-          }
         }
+      } catch {
+        // Cold storage path unavailable/unreadable; fall back to Strategy 2 (tapo_control).
       }
     }
 
     // Strategy 2: Browse media-source://tapo_control
     const allCameras = await this._browseMediaWalker.walk(
       hass,
-      [
-        {
-          targets: [`media-source://tapo_control`],
-          metadataGenerator: (media: BrowseMedia) =>
-            this._tplinkCameraMetadataGenerator(media),
-        },
-      ],
+      [`media-source://tapo_control`],
       {
-        ...(engineOptions?.useCache !== false && { cache: this._camerasCache }),
+        metadataGenerator: (media: BrowseMedia) =>
+          this._tplinkCameraMetadataGenerator(media),
+      },
+      {
+        cache: this._camerasCache,
+        allowCached: engineOptions?.allowCached,
       },
     );
 
@@ -810,25 +804,22 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     let dateDirectories: RichBrowseMedia<BrowseMediaMetadata>[] = [];
 
     if (camerasWithMedia?.length) {
-      dateDirectories = await this._browseMediaWalker.walk(
-        hass,
-        [
+      dateDirectories = sortDirectories(
+        await this._browseMediaWalker.walk(
+          hass,
+          camerasWithMedia,
           {
-            targets: camerasWithMedia,
             metadataGenerator: (media: BrowseMedia) =>
               this._tplinkDirectoryMetadataGenerator(camera.getID(), media),
             matcher: (media: RichBrowseMedia<BrowseMediaMetadata>) =>
               media.can_expand &&
               isMediaWithinDates(media, matchOptions?.start, matchOptions?.end),
-            sorter: (media: RichBrowseMedia<BrowseMediaMetadata>[]) => {
-              const isForward = !!(matchOptions?.start && !matchOptions?.end);
-              return isForward ? sortOldestFirst(media) : sortMostRecentFirst(media);
-            },
           },
-        ],
-        {
-          ...(engineOptions?.useCache !== false && { cache: this._cache }),
-        },
+          {
+            cache: this._cache,
+            allowCached: engineOptions?.allowCached,
+          },
+        ),
       );
     }
 
@@ -838,10 +829,11 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
   public async getEvents(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: EventQuery,
+    query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null> {
-    if (hasUnsupportedFilters(query) || query.hasSnapshot) {
+    const range = getTimeRangeBeyondCursor(query);
+    if (hasUnsupportedFilters(query) || query.hasSnapshot || !range) {
       return null;
     }
 
@@ -849,7 +841,9 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     const getEventsForCamera = async (cameraID: string): Promise<void> => {
       const perCameraQuery = { ...query, cameraIDs: new Set([cameraID]) };
       const cachedResult =
-        engineOptions?.useCache ?? true ? this._requestCache.get(perCameraQuery) : null;
+        engineOptions?.allowCached ?? true
+          ? this._requestCache.get(perCameraQuery)
+          : null;
       if (cachedResult) {
         output.set(perCameraQuery, cachedResult as EventQueryResults);
         return;
@@ -871,13 +865,11 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
         expiry: add(new Date(), { seconds: BROWSE_MEDIA_CACHE_SECONDS }),
       };
 
-      if (engineOptions?.useCache ?? true) {
-        this._requestCache.set(
-          perCameraQuery,
-          { ...results, cached: true },
-          results.expiry,
-        );
-      }
+      this._requestCache.set(
+        perCameraQuery,
+        { ...results, cached: true },
+        results.expiry,
+      );
       output.set(perCameraQuery, results);
     };
 
@@ -924,10 +916,11 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
   public async getRecordings(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: RecordingQuery,
+    query: Limited<RecordingQuery>,
     engineOptions?: EngineOptions,
   ): Promise<RecordingQueryResultsMap | null> {
-    if (hasUnsupportedFilters(query)) {
+    const range = getTimeRangeBeyondCursor(query);
+    if (hasUnsupportedFilters(query) || !range) {
       return null;
     }
 
@@ -943,7 +936,9 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
 
       const perCameraQuery = { ...query, cameraIDs: new Set([cameraID]) };
       const cachedResult =
-        engineOptions?.useCache ?? true ? this._requestCache.get(perCameraQuery) : null;
+        engineOptions?.allowCached ?? true
+          ? this._requestCache.get(perCameraQuery)
+          : null;
       if (cachedResult) {
         output.set(perCameraQuery, cachedResult as TPLinkRecordingQueryResults);
         return;
@@ -965,13 +960,11 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
         expiry: add(new Date(), { seconds: BROWSE_MEDIA_CACHE_SECONDS }),
       };
 
-      if (engineOptions?.useCache ?? true) {
-        this._requestCache.set(
-          perCameraQuery,
-          { ...results, cached: true },
-          results.expiry,
-        );
-      }
+      this._requestCache.set(
+        perCameraQuery,
+        { ...results, cached: true },
+        results.expiry,
+      );
       output.set(perCameraQuery, results);
     };
 
@@ -1039,7 +1032,9 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
 
       const perCameraQuery = { ...query, cameraIDs: new Set([cameraID]) };
       const cachedResult =
-        engineOptions?.useCache ?? true ? this._requestCache.get(perCameraQuery) : null;
+        engineOptions?.allowCached ?? true
+          ? this._requestCache.get(perCameraQuery)
+          : null;
       if (cachedResult) {
         output.set(perCameraQuery, cachedResult as TPLinkRecordingSegmentsQueryResults);
         return;
@@ -1056,12 +1051,12 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
 
       const segments: RecordingSegment[] = [];
       for (const m of sortedMedia) {
-        const startDate = m._metadata?.startDate;
-        const endDate = m._metadata?.endDate;
-        if (startDate && endDate) {
+        const startTime = m._metadata?.startTime;
+        const endTime = m._metadata?.endTime;
+        if (startTime && endTime) {
           segments.push({
-            start_time: Math.floor(startDate.getTime() / 1000),
-            end_time: Math.ceil(endDate.getTime() / 1000),
+            start_time: Math.floor(startTime.getTime() / 1000),
+            end_time: Math.ceil(endTime.getTime() / 1000),
             id: m.media_content_id,
           });
         }
@@ -1074,13 +1069,11 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
         expiry: add(new Date(), { seconds: BROWSE_MEDIA_CACHE_SECONDS }),
       };
 
-      if (engineOptions?.useCache ?? true) {
-        this._requestCache.set(
-          perCameraQuery,
-          { ...results, cached: true },
-          results.expiry,
-        );
-      }
+      this._requestCache.set(
+        perCameraQuery,
+        { ...results, cached: true },
+        results.expiry,
+      );
       output.set(perCameraQuery, results);
     };
 
@@ -1099,25 +1092,26 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
     cameraID: string,
-    query: EventQuery | RecordingQuery | RecordingSegmentsQuery,
+    query: Limited<EventQuery> | Limited<RecordingQuery> | RecordingSegmentsQuery,
     engineOptions?: EngineOptions,
     category?: 'events' | 'continuous',
   ): Promise<RichBrowseMedia<BrowseMediaMetadata>[]> {
+    const range = getTimeRangeBeyondCursor(query);
+    if (!range) {
+      return [];
+    }
+
     const camera = store.getCamera(cameraID);
     const directories =
       camera && camera instanceof TPLinkCamera
         ? await this._getMatchingDirectories(
             hass,
             camera,
-            query,
+            range,
             engineOptions,
             category,
           )
         : null;
-    const limit =
-      'limit' in query && query.limit
-        ? query.limit
-        : CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT;
     let media: RichBrowseMedia<BrowseMediaMetadata>[] = [];
 
     const tplinkConfig = camera?.getConfig()?.tplink;
@@ -1143,70 +1137,74 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       ...(isContinuous ? ['continuous'] : []),
     ];
 
-    const isForwardQuery = !!(query.start && !query.end);
-    const mediaSorter = (items: RichBrowseMedia<BrowseMediaMetadata>[]) =>
-      isForwardQuery ? sortOldestFirst(items) : sortMostRecentFirst(items);
+    const cursor = 'cursor' in query ? query.cursor : undefined;
+    const order = 'order' in query && query.order ? query.order : 'newest-first';
+    const openingOrder =
+      'limit' in query && query.limit !== undefined ? createOpeningOrder(query) : null;
 
     if (directories?.length) {
+      const fileConfig: BrowseMediaTargetConfig<BrowseMediaMetadata> = {
+        metadataGenerator: (
+          m: BrowseMedia,
+          parent?: RichBrowseMedia<BrowseMediaMetadata>,
+        ) => this._tplinkFileMetadataGenerator(cameraID, m, parent),
+        matcher: (m: RichBrowseMedia<BrowseMediaMetadata>) =>
+          !m.can_expand && isMediaWithinDates(m, query.start, query.end),
+        ...(cursor && {
+          childrenFilter: (files: RichBrowseMedia<BrowseMediaMetadata>[]) =>
+            getItemsBeyondCursor(files, getBrowseMediaSortKey, cursor, order),
+        }),
+      };
+
       media = await this._browseMediaWalker.walk(
         hass,
-        [
-          {
-            targets: directories,
-            concurrency: 1,
-            metadataGenerator: (
-              media: BrowseMedia,
-              parent?: RichBrowseMedia<BrowseMediaMetadata>,
-            ) => this._tplinkFileMetadataGenerator(cameraID, media, parent),
-            earlyExit: (media) => media.filter((m) => !m.can_expand).length >= limit,
-            matcher: (media: RichBrowseMedia<BrowseMediaMetadata>) => {
-              if (media.can_expand) {
-                return (
-                  targetCategoryNames.length > 0 &&
-                  targetCategoryNames.some(
-                    (n) =>
-                      media.title.toLowerCase().includes(n) ||
-                      media.media_content_id.toLowerCase().includes(`category=${n}`),
-                  )
-                );
-              }
-              return isMediaWithinDates(media, query.start, query.end);
-            },
-            sorter: (media: RichBrowseMedia<BrowseMediaMetadata>[]) =>
-              mediaSorter(media),
-            advance: (media: RichBrowseMedia<BrowseMediaMetadata>[]) => {
-              const categoryDirs = media.filter((m) => m.can_expand);
-              if (!categoryDirs.length) {
-                return [];
-              }
-              return [
-                {
-                  targets: categoryDirs,
-                  concurrency: 1,
-                  metadataGenerator: (
-                    media: BrowseMedia,
-                    parent?: RichBrowseMedia<BrowseMediaMetadata>,
-                  ) => this._tplinkFileMetadataGenerator(cameraID, media, parent),
-                  earlyExit: (m) => m.length >= limit,
-                  matcher: (m: RichBrowseMedia<BrowseMediaMetadata>) =>
-                    !m.can_expand && isMediaWithinDates(m, query.start, query.end),
-                  sorter: (m: RichBrowseMedia<BrowseMediaMetadata>[]) => mediaSorter(m),
-                },
-              ];
-            },
-          },
-        ],
+        directories,
         {
-          ...(engineOptions?.useCache !== false && { cache: this._cache }),
+          metadataGenerator: (
+            m: BrowseMedia,
+            parent?: RichBrowseMedia<BrowseMediaMetadata>,
+          ) => this._tplinkFileMetadataGenerator(cameraID, m, parent),
+          matcher: (m: RichBrowseMedia<BrowseMediaMetadata>) => {
+            if (m.can_expand) {
+              return (
+                targetCategoryNames.length > 0 &&
+                targetCategoryNames.some(
+                  (n) =>
+                    m.title.toLowerCase().includes(n) ||
+                    m.media_content_id.toLowerCase().includes(`category=${n}`),
+                )
+              );
+            }
+            return isMediaWithinDates(m, query.start, query.end);
+          },
+          ...(cursor && {
+            childrenFilter: (children: RichBrowseMedia<BrowseMediaMetadata>[]) => [
+              ...children.filter((c) => c.can_expand),
+              ...getItemsBeyondCursor(
+                children.filter((c) => !c.can_expand),
+                getBrowseMediaSortKey,
+                cursor,
+                order,
+              ),
+            ],
+          }),
+          next: (child: RichBrowseMedia<BrowseMediaMetadata>) =>
+            child.can_expand ? fileConfig : null,
+        },
+        {
+          cache: this._cache,
+          allowCached: engineOptions?.allowCached,
+          ...(openingOrder && { openingOrder }),
         },
       );
     }
 
-    return orderBy(
-      media.filter((m) => !m.can_expand),
-      (media: RichBrowseMedia<BrowseMediaMetadata>) => media._metadata?.startDate,
-      isForwardQuery ? 'asc' : 'desc',
-    ).slice(0, limit);
+    const leafMedia = media.filter((m) => !m.can_expand);
+    return sortByKeyWithLimit(
+      leafMedia,
+      getBrowseMediaSortKey,
+      'order' in query || 'limit' in query ? query : {},
+    );
   }
 
   public async getMediaMetadata(
@@ -1217,7 +1215,7 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
   ): Promise<MediaMetadataQueryResultsMap | null> {
     const output: MediaMetadataQueryResultsMap = new Map();
     const cachedResult =
-      engineOptions?.useCache ?? true ? this._requestCache.get(query) : null;
+      engineOptions?.allowCached ?? true ? this._requestCache.get(query) : null;
 
     if (cachedResult) {
       output.set(query, cachedResult as MediaMetadataQueryResults);
@@ -1240,8 +1238,8 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       for (const dayDirectory of directories ?? []) {
         /* v8 ignore next: This situation cannot happen as the directory
         will not match without metadata -- @preserve */
-        if (dayDirectory._metadata?.startDate) {
-          days.add(formatDate(dayDirectory._metadata.startDate));
+        if (dayDirectory._metadata?.startTime) {
+          days.add(formatDate(dayDirectory._metadata.startTime));
         }
       }
     };
@@ -1258,9 +1256,7 @@ export class TPLinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       cached: false,
     };
 
-    if (engineOptions?.useCache ?? true) {
-      this._requestCache.set(query, { ...result, cached: true }, result.expiry);
-    }
+    this._requestCache.set(query, { ...result, cached: true }, result.expiry);
     output.set(query, result);
     return output;
   }

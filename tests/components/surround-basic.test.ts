@@ -6,6 +6,7 @@ import type { AdvancedCameraCardSurroundBasic } from '../../src/components/surro
 import {
   callResizeHandler,
   getResizeObserver,
+  requestAnimationFrameMock,
   ResizeObserverMock,
   stubMatchMedia,
 } from '../test-utils';
@@ -15,6 +16,7 @@ describe('AdvancedCameraCardSurroundBasic', () => {
   beforeEach(() => {
     stubMatchMedia().mockReturnValue({ matches: true } as MediaQueryList);
     vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+    vi.stubGlobal('requestAnimationFrame', requestAnimationFrameMock);
     vi.mocked(ResizeObserver).mockClear();
   });
 

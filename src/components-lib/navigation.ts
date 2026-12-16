@@ -4,12 +4,15 @@ import type { ViewManagerEpoch, ViewModifier } from '../card-controller/view/typ
 import { localize } from '../localize/localize';
 import { findBestMediaTimeIndex } from '../utils/find-best-media-time-index.js';
 import { ViewFolder, type ViewMedia } from '../view/item';
-import type { UnifiedQuery } from '../view/unified-query';
+import { createLastSpan, type UnifiedQuery } from '../view/unified-query';
 import type { UnifiedQueryBuilder } from '../view/unified-query-builder';
 
-export interface FolderNavigationParamaters {
+export interface FolderLocationParameters {
   viewManagerEpoch: ViewManagerEpoch;
   foldersManager: FoldersManager;
+}
+
+export interface FolderNavigationParamaters extends FolderLocationParameters {
   builder: UnifiedQueryBuilder;
 }
 
@@ -27,7 +30,7 @@ const getSingleFolderQuery = (query?: UnifiedQuery | null): FolderQuery | null =
   return folderQueries?.length === 1 ? folderQueries[0] : null;
 };
 
-const getUpQuery = (options: FolderNavigationParamaters): FolderQuery | null => {
+const getUpQuery = (options: FolderLocationParameters): FolderQuery | null => {
   const folderQuery = getSingleFolderQuery(
     options.viewManagerEpoch.manager.getView()?.query,
   );
@@ -38,9 +41,15 @@ const setFolderView = (
   folderQuery: FolderQuery,
   options: FolderNavigationParamaters,
 ): void => {
-  options.viewManagerEpoch.manager
+  const manager = options.viewManagerEpoch.manager;
+  manager
     .setViewByParametersWithExistingQuery({
-      params: { query: options.builder.buildFolderQuery(folderQuery) },
+      params: {
+        query: options.builder.buildFolderQuery(
+          folderQuery,
+          createLastSpan(manager.getQueryChunkSize()),
+        ),
+      },
     })
     .catch(() => {});
 };
@@ -111,7 +120,7 @@ export const navigateToMedia = (
 };
 
 export const getUpFolderItem = (
-  options?: FolderNavigationParamaters | null,
+  options?: FolderLocationParameters | null,
 ): ViewFolder | null => {
   if (!options) {
     return null;

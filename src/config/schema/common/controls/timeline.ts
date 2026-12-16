@@ -21,7 +21,6 @@ const timelineFormatSchema = z.object({
   '24h': z.boolean().optional().default(timelineCoreConfigDefault.format['24h']),
   locale: z.string().optional(),
 });
-
 export const timelineCoreConfigSchema = z.object({
   clustering_threshold: z
     .number()

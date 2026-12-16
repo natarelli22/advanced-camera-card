@@ -95,7 +95,7 @@ describe('syncGridResultsForTargetTime', () => {
           cameraIDs: new Set(['camera2']),
         }),
       ],
-      { useCache: true },
+      { allowCached: true },
     );
 
     expect(synced.getSelectedResult('camera1')?.getID()).toBe('media-1');
@@ -984,7 +984,7 @@ describe('syncGridResultsForTargetTime', () => {
             cameraIDs: new Set(['camera/cam2']),
           }),
         ],
-        { useCache: true },
+        { allowCached: true },
       );
       expect(synced.getSelectedResult('camera/cam2')?.getID()).toBe('media-2');
     });

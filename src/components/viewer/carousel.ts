@@ -12,6 +12,7 @@ import { keyed } from 'lit/directives/keyed.js';
 import { createRef, ref, type Ref } from 'lit/directives/ref.js';
 
 import type { CameraManager } from '../../camera-manager/manager.js';
+import type { ViewItemManager } from '../../card-controller/view/item-manager.js';
 import { RemoveContextPropertyViewModifier } from '../../card-controller/view/modifiers/remove-context-property.js';
 import { RemoveContextViewModifier } from '../../card-controller/view/modifiers/remove-context.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
@@ -22,7 +23,6 @@ import { MediaLoadedInfoSinkController } from '../../components-lib/media-loaded
 import type { TransitionEffect } from '../../config/schema/common/transition-effect.js';
 import { configDefaults, type CardWideConfig } from '../../config/schema/types.js';
 import type { ViewerConfig } from '../../config/schema/viewer.js';
-import type { ResolvedMediaCache } from '../../ha/resolved-media.js';
 import type { HomeAssistant } from '../../ha/types.js';
 import { localize } from '../../localize/localize.js';
 import type { MediaPlayerController } from '../../types.js';
@@ -79,13 +79,13 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
   public viewerConfig?: ViewerConfig;
 
   @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
-
-  @property({ attribute: false })
   public cardWideConfig?: CardWideConfig;
 
   @property({ attribute: false })
   public cameraManager?: CameraManager;
+
+  @property({ attribute: false })
+  public viewItemManager?: ViewItemManager;
 
   @property({ attribute: false })
   public showControls = true;
@@ -552,17 +552,16 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
       return;
     }
 
-    const requestedSeek = view?.context?.mediaViewer?.seek ?? null;
-    const seekTimeInMedia = !requestedSeek || selectedMedia.includesTime(requestedSeek);
-    this.toggleAttribute('unseekable', !seekTimeInMedia);
+    this.toggleAttribute('unseekable', !seek.inMedia);
 
-    const targetSeek = seekTimeInMedia
+    const targetSeek = seek.inMedia
       ? seek.time
       : selectedMedia.getPlaybackStartTime() ?? selectedMedia.getStartTime();
 
     if (targetSeek) {
       const seekTime =
-        (await this.cameraManager?.getMediaSeekTime(selectedMedia, targetSeek)) ?? null;
+        (await this.viewItemManager?.getMediaSeekTime(selectedMedia, targetSeek)) ??
+        null;
 
       if (seekTime !== null) {
         await this.seek(seekTime);
@@ -584,7 +583,7 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
     }
 
     const mediaID = media.getID();
-    const mediaEpoch = mediaID ? view.context?.mediaEpoch?.[mediaID] ?? 0 : 0;
+    const mediaEpoch = mediaID ? view.context?.mediaRetry?.[mediaID]?.epoch ?? 0 : 0;
 
     return html` <div class="embla__slide ${isSelected ? 'slide-selected' : ''}">
       ${keyed(
@@ -594,9 +593,9 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
           .viewManagerEpoch=${this.viewManagerEpoch}
           .media=${media}
           .viewerConfig=${this.viewerConfig}
-          .resolvedMediaCache=${this.resolvedMediaCache}
           .cameraManager=${this.cameraManager}
           .cardWideConfig=${this.cardWideConfig}
+          .viewItemManager=${this.viewItemManager}
           .forceSelected=${isSelected}
           .showControls=${this.showControls}
         ></advanced-camera-card-viewer-provider>`,

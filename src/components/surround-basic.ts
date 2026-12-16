@@ -51,6 +51,7 @@ export class AdvancedCameraCardSurroundBasic extends LitElement {
       ? new ResizeObserver(() => this._updateDrawerButtonPosition())
       : undefined;
   private _observedMainElement?: Element;
+  private _animationFrameID?: number;
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -60,6 +61,10 @@ export class AdvancedCameraCardSurroundBasic extends LitElement {
   }
 
   disconnectedCallback(): void {
+    if (this._animationFrameID !== undefined) {
+      window.cancelAnimationFrame?.(this._animationFrameID);
+      this._animationFrameID = undefined;
+    }
     this._resizeObserver?.disconnect();
     this._observedMainElement = undefined;
     this.removeEventListener(
@@ -82,7 +87,13 @@ export class AdvancedCameraCardSurroundBasic extends LitElement {
     super.updated(changedProps);
     this._updateDrawerButtonPosition();
     if (this.thumbnailConfig?.position === 'selected') {
-      window.requestAnimationFrame?.(() => this._updateDrawerButtonPosition());
+      if (this._animationFrameID !== undefined) {
+        window.cancelAnimationFrame?.(this._animationFrameID);
+      }
+      this._animationFrameID = window.requestAnimationFrame?.(() => {
+        this._animationFrameID = undefined;
+        this._updateDrawerButtonPosition();
+      });
     }
   }
 

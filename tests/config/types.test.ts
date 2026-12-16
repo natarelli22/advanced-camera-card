@@ -30,6 +30,7 @@ describe('config defaults', () => {
         },
         image: {
           mode: 'auto',
+          preserve_frame_seconds: 0,
           refresh_seconds: 'auto',
         },
         live_provider: 'auto',
@@ -100,6 +101,7 @@ describe('config defaults', () => {
           builtin: true,
           call: {
             button_size: 40,
+            buttons: {},
             enabled: true,
             lock: true,
             ringtone: { type: 'chime', repeat: 0 },
@@ -121,6 +123,7 @@ describe('config defaults', () => {
             position: 'bottom-right',
           },
           thumbnails: {
+            aspect_ratio: [1, 1],
             chunk_hours: 24,
             mode: 'right',
             position: 'center',
@@ -175,6 +178,7 @@ describe('config defaults', () => {
             mode: 'right',
           },
           thumbnails: {
+            aspect_ratio: [1, 1],
             chunk_hours: 24,
             style: 'auto',
             show_download_control: false,
@@ -210,6 +214,7 @@ describe('config defaults', () => {
             position: 'bottom-right',
           },
           thumbnails: {
+            aspect_ratio: [1, 1],
             chunk_hours: 24,
             mode: 'right',
             position: 'center',
@@ -486,6 +491,11 @@ describe('config defaults', () => {
             permanent: true,
             priority: 50,
           },
+          preserved_frame: {
+            enabled: true,
+            permanent: true,
+            priority: 50,
+          },
           resolution: {
             enabled: true,
             permanent: false,
@@ -516,6 +526,7 @@ describe('config defaults', () => {
         clustering_threshold: 3,
         controls: {
           thumbnails: {
+            aspect_ratio: [1, 1],
             chunk_hours: 24,
             mode: 'right',
             position: 'center',

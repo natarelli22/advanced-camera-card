@@ -11,6 +11,7 @@ import {
 } from 'vitest';
 
 import {
+  FULLSCREEN_MAX_HEIGHT_PROPERTY,
   MediaHeightController,
   SET_HEIGHT_DEBOUNCE_SECONDS,
 } from '../../src/components-lib/media-height-controller';
@@ -21,6 +22,9 @@ import {
   ResizeObserverMock,
   setScreenfulEnabled,
 } from '../test-utils';
+import { setLayoutSize } from './test-utils';
+
+const cap = (px: number): string => `var(${FULLSCREEN_MAX_HEIGHT_PROPERTY}, ${px}px)`;
 
 vi.mock('screenfull', () => ({
   default: {
@@ -64,9 +68,7 @@ describe('MediaHeightController', () => {
 
       const root = document.createElement('div');
       const child = document.createElement('div');
-      child.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 600,
-      });
+      setLayoutSize(child, { height: 600 });
       root.appendChild(child);
 
       controller.setRoot(root);
@@ -78,7 +80,29 @@ describe('MediaHeightController', () => {
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
 
-      expect(host.style.maxHeight).toBe(`600px`);
+      expect(host.style.maxHeight).toBe(cap(600));
+    });
+
+    it('should ignore ancestor transforms when measuring the height', () => {
+      const host = document.createElement('div');
+      const controller = new MediaHeightController(host, 'div');
+
+      const root = document.createElement('div');
+      const child = document.createElement('div');
+      setLayoutSize(child, { height: 600 });
+      // A scaled-down ancestor shrinks the bounding rect but not the layout
+      // height.
+      child.getBoundingClientRect = vi.fn().mockReturnValue({
+        height: 300,
+      });
+      root.appendChild(child);
+
+      controller.setRoot(root);
+      controller.setSelected(0);
+
+      vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
+
+      expect(host.style.maxHeight).toBe(cap(600));
     });
 
     it('should not set height without children', () => {
@@ -107,9 +131,7 @@ describe('MediaHeightController', () => {
       controller.setRoot(root);
       controller.setSelected(0);
 
-      child.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 800,
-      });
+      setLayoutSize(child, { height: 800 });
 
       callResizeHandler([
         {
@@ -121,7 +143,7 @@ describe('MediaHeightController', () => {
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
 
-      expect(host.style.maxHeight).toBe('800px');
+      expect(host.style.maxHeight).toBe(cap(800));
     });
 
     it('should not respond to resize observer without a selected child', () => {
@@ -134,9 +156,7 @@ describe('MediaHeightController', () => {
 
       controller.setRoot(root);
 
-      child.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 800,
-      });
+      setLayoutSize(child, { height: 800 });
 
       callResizeHandler([
         {
@@ -157,17 +177,13 @@ describe('MediaHeightController', () => {
 
       const root = document.createElement('div');
       const child_0 = document.createElement('div');
-      child_0.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 100,
-      });
+      setLayoutSize(child_0, { height: 100 });
       root.appendChild(child_0);
 
       controller.setRoot(root);
 
       const child_1 = document.createElement('div');
-      child_1.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 200,
-      });
+      setLayoutSize(child_1, { height: 200 });
       root.appendChild(child_1);
 
       callMutationHandler();
@@ -176,7 +192,7 @@ describe('MediaHeightController', () => {
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
 
-      expect(host.style.maxHeight).toBe('200px');
+      expect(host.style.maxHeight).toBe(cap(200));
     });
 
     it('should set height on recalculate', () => {
@@ -185,9 +201,7 @@ describe('MediaHeightController', () => {
 
       const root = document.createElement('div');
       const child = document.createElement('div');
-      child.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 700,
-      });
+      setLayoutSize(child, { height: 700 });
       root.appendChild(child);
 
       controller.setRoot(root);
@@ -195,17 +209,15 @@ describe('MediaHeightController', () => {
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
 
-      expect(host.style.maxHeight).toBe('700px');
+      expect(host.style.maxHeight).toBe(cap(700));
 
-      child.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 900,
-      });
+      setLayoutSize(child, { height: 900 });
 
       controller.recalculate();
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
 
-      expect(host.style.maxHeight).toBe('900px');
+      expect(host.style.maxHeight).toBe(cap(900));
     });
 
     it('should not set height when the selected child has no height', () => {
@@ -214,9 +226,7 @@ describe('MediaHeightController', () => {
 
       const root = document.createElement('div');
       const child = document.createElement('div');
-      child.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 0,
-      });
+      setLayoutSize(child, { height: 0 });
       root.appendChild(child);
 
       controller.setRoot(root);
@@ -233,13 +243,9 @@ describe('MediaHeightController', () => {
 
       const root = document.createElement('div');
       const child_0 = document.createElement('div');
-      child_0.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 750,
-      });
+      setLayoutSize(child_0, { height: 750 });
       const child_1 = document.createElement('div');
-      child_1.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 562,
-      });
+      setLayoutSize(child_1, { height: 562 });
       root.appendChild(child_0);
       root.appendChild(child_1);
 
@@ -248,13 +254,13 @@ describe('MediaHeightController', () => {
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
 
-      expect(host.style.maxHeight).toBe('750px');
+      expect(host.style.maxHeight).toBe(cap(750));
 
       controller.setSelected(1);
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
 
-      expect(host.style.maxHeight).toBe('562px');
+      expect(host.style.maxHeight).toBe(cap(562));
     });
   });
 
@@ -322,16 +328,14 @@ describe('MediaHeightController', () => {
       const controller = new MediaHeightController(host, 'div');
       const root = document.createElement('div');
       const child = document.createElement('div');
-      child.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 600,
-      });
+      setLayoutSize(child, { height: 600 });
       root.appendChild(child);
 
       controller.setRoot(root);
       controller.setSelected(0);
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
-      expect(host.style.maxHeight).toBe('600px');
+      expect(host.style.maxHeight).toBe(cap(600));
 
       // Enter fullscreen
       Object.defineProperty(document, 'fullscreenElement', {
@@ -352,7 +356,7 @@ describe('MediaHeightController', () => {
       document.dispatchEvent(new Event('fullscreenchange'));
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
-      expect(host.style.maxHeight).toBe('600px');
+      expect(host.style.maxHeight).toBe(cap(600));
 
       host.remove();
     });
@@ -448,19 +452,15 @@ describe('MediaHeightController', () => {
 
       const root = document.createElement('div');
       const child = document.createElement('div');
-      child.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 400,
-      });
+      setLayoutSize(child, { height: 400 });
       root.appendChild(child);
       controller.setRoot(root);
       controller.setSelected(0);
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
-      expect(host.style.maxHeight).toBe('400px');
+      expect(host.style.maxHeight).toBe(cap(400));
 
-      child.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 500,
-      });
+      setLayoutSize(child, { height: 500 });
 
       Object.defineProperty(document, 'visibilityState', {
         value: 'visible',
@@ -470,7 +470,7 @@ describe('MediaHeightController', () => {
       document.dispatchEvent(new Event('visibilitychange'));
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
-      expect(host.style.maxHeight).toBe('500px');
+      expect(host.style.maxHeight).toBe(cap(500));
     });
 
     it('should not recalculate on visibilitychange when document is hidden', () => {
@@ -500,26 +500,22 @@ describe('MediaHeightController', () => {
 
       const root = document.createElement('div');
       const child = document.createElement('div');
-      child.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 400,
-      });
+      setLayoutSize(child, { height: 400 });
       root.appendChild(child);
       controller.setRoot(root);
       controller.setSelected(0);
 
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
-      expect(host.style.maxHeight).toBe('400px');
+      expect(host.style.maxHeight).toBe(cap(400));
 
       // Video temporarily collapses to min-height (e.g. 100px) during reconnect
-      child.getBoundingClientRect = vi.fn().mockReturnValue({
-        height: 100,
-      });
+      setLayoutSize(child, { height: 100 });
 
       controller.recalculate();
       vi.advanceTimersByTime(SET_HEIGHT_DEBOUNCE_SECONDS * 1000);
 
       // Height should be preserved at 400px rather than collapsing
-      expect(host.style.maxHeight).toBe('400px');
+      expect(host.style.maxHeight).toBe(cap(400));
     });
   });
 });

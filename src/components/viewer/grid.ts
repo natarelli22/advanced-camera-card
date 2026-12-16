@@ -15,7 +15,6 @@ import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import type { MediaGridSelected } from '../../components-lib/media-grid-controller.js';
 import type { CardWideConfig } from '../../config/schema/types.js';
 import type { ViewerConfig } from '../../config/schema/viewer.js';
-import type { ResolvedMediaCache } from '../../ha/resolved-media.js';
 import type { HomeAssistant } from '../../ha/types.js';
 import { ViewItemClassifier } from '../../view/item-classifier.js';
 import type { ViewMedia } from '../../view/item.js';
@@ -45,9 +44,6 @@ export class AdvancedCameraCardViewerGrid extends LitElement {
 
   @property({ attribute: false })
   public viewerConfig?: ViewerConfig;
-
-  @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
 
   @property({ attribute: false })
   public cardWideConfig?: CardWideConfig;
@@ -133,7 +129,6 @@ export class AdvancedCameraCardViewerGrid extends LitElement {
         .viewFilterCameraID=${filterCamera}
         .autoHeight=${!filterCamera}
         .viewerConfig=${this.viewerConfig}
-        .resolvedMediaCache=${this.resolvedMediaCache}
         .cameraManager=${this.cameraManager}
         .cardWideConfig=${this.cardWideConfig}
         .showControls=${this._shouldShowControls(filterCamera)}

@@ -21,11 +21,7 @@ export class ViewAction extends AdvancedCameraCardAction<ViewActionConfig> {
         view: targetView,
       },
       modifiers,
-      ...(action.folder && {
-        queryExecutorOptions: {
-          folder: action.folder,
-        },
-      }),
+      ...(action.folder && { folder: action.folder }),
     });
   }
 }

@@ -3,6 +3,7 @@ import { clone } from 'lodash-es';
 import type { FolderPathLevel } from '../card-controller/folders/types';
 import type { FolderConfig } from '../config/schema/folders';
 import type { Severity } from '../severity';
+import type { PartialDateRange } from '../utils/date/range';
 
 export enum ViewMediaType {
   Clip = 'clip',
@@ -84,6 +85,17 @@ export class ViewMedia {
     return !!startTime && !!endTime && seek >= startTime && seek <= endTime;
   }
 
+  public overlaps(range: PartialDateRange): boolean {
+    const startTime = this.getStartTime();
+    const endTime = this.getUsableEndTime();
+    return (
+      !!startTime &&
+      !!endTime &&
+      (!range.end || startTime <= range.end) &&
+      (!range.start || endTime >= range.start)
+    );
+  }
+
   public getSeverity(): Severity | null {
     return null;
   }
@@ -142,6 +154,9 @@ interface ViewFolderParameters {
   // Whether the folder configuration chose the thumbnail (rather than Home
   // Assistant reporting it).
   isThumbnailConfigured?: boolean;
+
+  // When the folder's contents start, if known.
+  startTime?: Date | null;
 }
 
 export class ViewFolder {
@@ -153,6 +168,7 @@ export class ViewFolder {
   private _title: string | null;
   private _thumbnail: string | null;
   private _isThumbnailConfigured: boolean;
+  private _startTime: Date | null;
 
   constructor(
     folder: FolderConfig,
@@ -167,6 +183,7 @@ export class ViewFolder {
     this._title = params?.title ?? null;
     this._thumbnail = params?.thumbnail ?? null;
     this._isThumbnailConfigured = params?.isThumbnailConfigured ?? false;
+    this._startTime = params?.startTime ?? null;
   }
 
   public getFolder(): FolderConfig {
@@ -192,6 +209,9 @@ export class ViewFolder {
   }
   public getIcon(): string | null {
     return this._icon;
+  }
+  public getStartTime(): Date | null {
+    return this._startTime;
   }
   public getSeverity(): Severity | null {
     return null;

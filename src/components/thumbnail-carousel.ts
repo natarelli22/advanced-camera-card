@@ -13,8 +13,6 @@ import { repeat } from 'lit/directives/repeat.js';
 
 import { actionHandler } from '../action-handler-directive.js';
 import { CameraQueryClassifier, type CameraManager } from '../camera-manager/manager.js';
-import type { DateRange } from '../camera-manager/range.js';
-import { convertRangeToCacheFriendlyTimes } from '../camera-manager/utils/range-to-cache-friendly.js';
 import type { FoldersManager } from '../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../card-controller/view/item-manager.js';
 import { MergeContextViewModifier } from '../card-controller/view/modifiers/merge-context.js';
@@ -29,6 +27,7 @@ import {
   navigateUp,
   type FolderNavigationParamaters,
 } from '../components-lib/navigation.js';
+import { setThumbnailDimensionsStyle } from '../components-lib/thumbnail/dimensions.js';
 import {
   resolveThumbnailStyle,
   type ResolvedThumbnailStyle,
@@ -42,6 +41,8 @@ import thumbnailCarouselStyle from '../scss/thumbnail-carousel.scss?inline';
 import type { Interaction } from '../types.js';
 import { stopEventFromActivatingCardWideActions } from '../utils/action.js';
 import { errorToConsole } from '../utils/basic.js';
+import { convertRangeToCacheFriendlyTimes } from '../utils/date/range-to-cache-friendly.js';
+import type { DateRange } from '../utils/date/range.js';
 import type {
   CarouselDirection,
   CarouselSelected,
@@ -56,7 +57,7 @@ import { QueryResults } from '../view/query-results.js';
 import { UnifiedQueryBuilder } from '../view/unified-query-builder.js';
 import { UnifiedQueryRunner } from '../view/unified-query-runner.js';
 import { UnifiedQueryTransformer } from '../view/unified-query-transformer.js';
-import { UnifiedQuery } from '../view/unified-query.js';
+import { createLastSpan, UnifiedQuery } from '../view/unified-query.js';
 import { getBooleanQueryFilter } from '../view/utils/query-filter.js';
 import type { AdvancedCameraCardCarousel } from './carousel.js';
 
@@ -175,7 +176,7 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
         return true;
       });
       if (nodes.length > 0) {
-        return new UnifiedQuery(nodes);
+        return new UnifiedQuery({ nodes });
       }
     }
     if (this._builder) {
@@ -186,7 +187,9 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
       if (eventsQuery?.hasNodes()) {
         return eventsQuery;
       }
-      const defaultQuery = this._builder.buildDefaultCameraQuery(cameraID);
+      const defaultQuery = cameraID
+        ? this._builder.buildDefaultCameraQuery(cameraID)
+        : this._builder.buildDefaultQuery();
       if (defaultQuery) {
         const nodes = defaultQuery.getNodes().filter((node) => {
           if (
@@ -198,7 +201,7 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
           return true;
         });
         if (nodes.length > 0) {
-          return new UnifiedQuery(nodes);
+          return new UnifiedQuery({ nodes });
         }
       }
     }
@@ -215,12 +218,7 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
     }
 
     if (changedProps.has('config')) {
-      if (this.config?.size) {
-        this.style.setProperty(
-          '--advanced-camera-card-thumbnail-size',
-          `${this.config.size}px`,
-        );
-      }
+      setThumbnailDimensionsStyle(this, this.config ?? null);
       const direction = this._getDirection();
       if (direction) {
         this.setAttribute('direction', direction);
@@ -524,24 +522,18 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
         }
       }
 
-      let query = UnifiedQueryTransformer.stripTimeRange(
-        UnifiedQueryTransformer.stripLimits(baseQuery),
-      );
+      let query = UnifiedQueryTransformer.stripTimeRangeAndSpan(baseQuery);
       query = UnifiedQueryTransformer.rebuildQuery(query, {
         end: refTime,
-        limit: chunkSize,
-      });
+      }).cloneWithSpan(createLastSpan(chunkSize));
 
-      let items = await runner.execute(query, { useCache: true });
+      let items = await runner.execute(query, { allowCached: true });
       items = items.filter((it) => !ViewItemClassifier.isRecording(it));
       if (items.length === 0 && refTime < new Date()) {
-        const recentQuery = UnifiedQueryTransformer.rebuildQuery(
-          UnifiedQueryTransformer.stripTimeRange(
-            UnifiedQueryTransformer.stripLimits(baseQuery),
-          ),
-          { limit: chunkSize },
-        );
-        items = await runner.execute(recentQuery, { useCache: true });
+        const recentQuery = UnifiedQueryTransformer.stripTimeRangeAndSpan(
+          baseQuery,
+        ).cloneWithSpan(createLastSpan(chunkSize));
+        items = await runner.execute(recentQuery, { allowCached: true });
         items = items.filter((it) => !ViewItemClassifier.isRecording(it));
       }
 
@@ -645,9 +637,7 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
         return;
       }
 
-      const olderQuery = UnifiedQueryTransformer.stripTimeRange(
-        UnifiedQueryTransformer.stripLimits(baseQuery),
-      );
+      const olderQuery = UnifiedQueryTransformer.stripTimeRangeAndSpan(baseQuery);
 
       const chunkHours = this.config?.chunk_hours ?? 24;
       let rawItems: ViewItem[] = [];
@@ -665,7 +655,7 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
           end: currentEnd,
         });
 
-        let items = await runner.execute(loopQuery, { useCache: true });
+        let items = await runner.execute(loopQuery, { allowCached: true });
         items = items.filter((it) => !ViewItemClassifier.isRecording(it));
         if (items.length > 0) {
           rawItems = items;
@@ -775,9 +765,7 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
         return;
       }
 
-      const newerQuery = UnifiedQueryTransformer.stripTimeRange(
-        UnifiedQueryTransformer.stripLimits(baseQuery),
-      );
+      const newerQuery = UnifiedQueryTransformer.stripTimeRangeAndSpan(baseQuery);
 
       const chunkHours = this.config?.chunk_hours ?? 24;
       let rawItems: ViewItem[] = [];
@@ -798,7 +786,7 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
           end: endToUse,
         });
 
-        let items = await runner.execute(loopQuery, { useCache: true });
+        let items = await runner.execute(loopQuery, { allowCached: true });
         items = items.filter((it) => !ViewItemClassifier.isRecording(it));
         if (items.length > 0) {
           rawItems = items;
@@ -928,14 +916,14 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
       const chunkHours = this.config?.chunk_hours ?? 24;
       let searchChunk = chunk;
       let chunkQuery = UnifiedQueryTransformer.rebuildQuery(
-        UnifiedQueryTransformer.stripLimits(baseQuery),
+        UnifiedQueryTransformer.stripTimeRangeAndSpan(baseQuery),
         {
           start: searchChunk.start,
           end: searchChunk.end,
         },
       );
 
-      let items = (await runner.execute(chunkQuery, { useCache: true })).filter(
+      let items = (await runner.execute(chunkQuery, { allowCached: true })).filter(
         (it) => !ViewItemClassifier.isRecording(it),
       );
       let attempts = 0;
@@ -950,13 +938,13 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
             { chunkHours },
           );
           const nextQuery = UnifiedQueryTransformer.rebuildQuery(
-            UnifiedQueryTransformer.stripLimits(baseQuery),
+            UnifiedQueryTransformer.stripTimeRangeAndSpan(baseQuery),
             {
               start: searchChunk.start,
               end: searchChunk.end,
             },
           );
-          items = (await runner.execute(nextQuery, { useCache: true })).filter(
+          items = (await runner.execute(nextQuery, { allowCached: true })).filter(
             (it) => !ViewItemClassifier.isRecording(it),
           );
           if (items.length > 0) {
@@ -975,13 +963,13 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
             { chunkHours },
           );
           const nextQuery = UnifiedQueryTransformer.rebuildQuery(
-            UnifiedQueryTransformer.stripLimits(baseQuery),
+            UnifiedQueryTransformer.stripTimeRangeAndSpan(baseQuery),
             {
               start: searchChunk.start,
               end: searchChunk.end,
             },
           );
-          items = (await runner.execute(nextQuery, { useCache: true })).filter(
+          items = (await runner.execute(nextQuery, { allowCached: true })).filter(
             (it) => !ViewItemClassifier.isRecording(it),
           );
           if (items.length > 0) {
@@ -1239,6 +1227,7 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
         : undefined}
       .thumbnailStyle=${this._getResolvedThumbnailStyle() ?? undefined}
       .size=${this.config?.size}
+      .aspectRatio=${this.config?.aspect_ratio}
       ?show_favorite_control=${this.config?.show_favorite_control}
       ?show_timeline_control=${this.config?.show_timeline_control}
       ?show_download_control=${this.config?.show_download_control}
@@ -1279,16 +1268,19 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
     const isFolderView = !!view?.query?.hasFolderQueries();
     const cameraForQuery = view?.camera ?? undefined;
     const rawItems = isFolderView ? view?.queryResults?.getResults() ?? [] : this._items;
-    const items = cameraForQuery
-      ? rawItems.filter(
-          (it) =>
-            ViewItemClassifier.isMedia(it) &&
-            !ViewItemClassifier.isRecording(it) &&
-            it.getCameraID() === cameraForQuery,
-        )
-      : rawItems.filter(
-          (it) => ViewItemClassifier.isMedia(it) && !ViewItemClassifier.isRecording(it),
-        );
+    const items = isFolderView
+      ? rawItems
+      : cameraForQuery
+        ? rawItems.filter(
+            (it) =>
+              ViewItemClassifier.isMedia(it) &&
+              !ViewItemClassifier.isRecording(it) &&
+              it.getCameraID() === cameraForQuery,
+          )
+        : rawItems.filter(
+            (it) =>
+              ViewItemClassifier.isMedia(it) && !ViewItemClassifier.isRecording(it),
+          );
 
     if (!upFolderItem && items.length === 0) {
       return null;

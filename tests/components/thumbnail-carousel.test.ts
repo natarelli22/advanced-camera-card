@@ -17,6 +17,7 @@ describe('AdvancedCameraCardThumbnailCarousel sliding window buffer', () => {
   it('should maintain sliding window buffer size between chunkSize and 2*chunkSize', async () => {
     const carousel = new AdvancedCameraCardThumbnailCarousel();
     const config: ThumbnailsControlConfig = {
+      aspect_ratio: [1, 1],
       mode: 'right',
       position: 'center',
       size: 100,
@@ -261,13 +262,15 @@ describe('AdvancedCameraCardThumbnailCarousel continuous recordings filtering', 
       startTime: new Date('2026-10-07T14:28:00Z'),
     });
 
-    const mockEventsQuery = new UnifiedQuery([
-      {
-        source: QuerySource.Camera,
-        type: QueryType.Event,
-        cameraIDs: new Set(['camera.sala_01']),
-      },
-    ]);
+    const mockEventsQuery = new UnifiedQuery({
+      nodes: [
+        {
+          source: QuerySource.Camera,
+          type: QueryType.Event,
+          cameraIDs: new Set(['camera.sala_01']),
+        },
+      ],
+    });
 
     carousel['cameraManager'] = {} as any;
     carousel['foldersManager'] = {} as any;
@@ -280,13 +283,15 @@ describe('AdvancedCameraCardThumbnailCarousel continuous recordings filtering', 
       manager: {
         getView: () => ({
           camera: 'camera.sala_01',
-          query: new UnifiedQuery([
-            {
-              source: QuerySource.Camera,
-              type: QueryType.Recording,
-              cameraIDs: new Set(['camera.sala_01']),
-            },
-          ]),
+          query: new UnifiedQuery({
+            nodes: [
+              {
+                source: QuerySource.Camera,
+                type: QueryType.Recording,
+                cameraIDs: new Set(['camera.sala_01']),
+              },
+            ],
+          }),
           queryResults: new QueryResults({
             results: [recordingMedia],
             selectedIndex: 0,
@@ -315,21 +320,25 @@ describe('AdvancedCameraCardThumbnailCarousel continuous recordings filtering', 
 
   it('should strip recording query nodes in _getNonRecordingQuery', () => {
     const carousel = new AdvancedCameraCardThumbnailCarousel();
-    const recordingQuery = new UnifiedQuery([
-      {
-        source: QuerySource.Camera,
-        type: QueryType.Recording,
-        cameraIDs: new Set(['camera.sala_01']),
-      },
-    ]);
+    const recordingQuery = new UnifiedQuery({
+      nodes: [
+        {
+          source: QuerySource.Camera,
+          type: QueryType.Recording,
+          cameraIDs: new Set(['camera.sala_01']),
+        },
+      ],
+    });
 
-    const fallbackEventsQuery = new UnifiedQuery([
-      {
-        source: QuerySource.Camera,
-        type: QueryType.Event,
-        cameraIDs: new Set(['camera.sala_01']),
-      },
-    ]);
+    const fallbackEventsQuery = new UnifiedQuery({
+      nodes: [
+        {
+          source: QuerySource.Camera,
+          type: QueryType.Event,
+          cameraIDs: new Set(['camera.sala_01']),
+        },
+      ],
+    });
 
     carousel['_builder'] = {
       buildCameraMediaQuery: vi.fn().mockReturnValue(fallbackEventsQuery),
@@ -378,13 +387,15 @@ describe('AdvancedCameraCardThumbnailCarousel continuous recordings filtering', 
       startTime: new Date('2026-10-07T15:00:00Z'),
     });
 
-    const mockEventsQuery = new UnifiedQuery([
-      {
-        source: QuerySource.Camera,
-        type: QueryType.Event,
-        cameraIDs: new Set(['camera.sala_01']),
-      },
-    ]);
+    const mockEventsQuery = new UnifiedQuery({
+      nodes: [
+        {
+          source: QuerySource.Camera,
+          type: QueryType.Event,
+          cameraIDs: new Set(['camera.sala_01']),
+        },
+      ],
+    });
 
     carousel['cameraManager'] = {} as any;
     carousel['foldersManager'] = {} as any;
@@ -476,13 +487,15 @@ describe('Thumbnail Carousel Continuous Recordings Reproduction', () => {
     expect(ViewItemClassifier.isRecording(sala02Event)).toBe(false);
 
     // Mock cameraManager and runner
-    const mockEventsQuery = new UnifiedQuery([
-      {
-        source: QuerySource.Camera,
-        type: QueryType.Event,
-        cameraIDs: new Set(['camera.sala_01']),
-      },
-    ]);
+    const mockEventsQuery = new UnifiedQuery({
+      nodes: [
+        {
+          source: QuerySource.Camera,
+          type: QueryType.Event,
+          cameraIDs: new Set(['camera.sala_01']),
+        },
+      ],
+    });
 
     carousel['cameraManager'] = {
       getStore: () => ({

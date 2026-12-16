@@ -1,10 +1,8 @@
-import { format } from 'date-fns';
-
 import type { CameraManager } from '../../camera-manager/manager';
 import type { NotificationDetail } from '../../config/schema/actions/types';
 import type { HomeAssistant } from '../../ha/types';
 import { localize } from '../../localize/localize';
-import { formatDateAndTime } from '../../utils/basic';
+import { formatDateTime, formatTime } from '../../utils/date/localized';
 import type { ViewItem } from '../../view/item';
 import { ViewItemClassifier } from '../../view/item-classifier';
 import {
@@ -68,7 +66,7 @@ export const getNotificationDetails = (
 
   return [
     ...toDetails(
-      startTime ? formatDateAndTime(startTime, true, options.hass) : null,
+      startTime ? formatDateTime(startTime, { seconds: true }) : null,
       'mdi:calendar-clock-outline',
       localize('thumbnail.start'),
     ),
@@ -94,7 +92,7 @@ export const getNotificationDetails = (
 export const getMediaSeekDetail = (seek?: Date): NotificationDetail | null =>
   seek
     ? {
-        text: format(seek, 'HH:mm:ss'),
+        text: formatTime(seek, { seconds: true }),
         icon: 'mdi:clock-fast',
         tooltip: localize('thumbnail.seek'),
       }
