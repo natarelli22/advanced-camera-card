@@ -199,6 +199,7 @@ export interface CardFullscreenAPI {
   getExpandManager(): ExpandManager;
   getMediaLoadedInfoManager(): MediaLoadedInfoManager;
   getMediaPlayerManager(): MediaPlayerManager;
+  getViewManager(): ViewManager;
 }
 
 export interface CardPIPAPI {

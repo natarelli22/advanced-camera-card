@@ -4,6 +4,7 @@ import { mock } from 'vitest-mock-extended';
 import { FullscreenProviderFactory } from '../../../src/card-controller/fullscreen/factory';
 import { FullscreenManager } from '../../../src/card-controller/fullscreen/fullscreen-manager';
 import type { FullscreenProvider } from '../../../src/card-controller/fullscreen/types';
+import { View } from '../../../src/view/view';
 import { createCardAPI } from '../../test-utils';
 
 vi.mock('../../../src/card-controller/fullscreen/factory');
@@ -140,6 +141,89 @@ describe('FullscreenManager', () => {
       expect(api.getConditionStateManager().setState).toHaveBeenCalledWith({
         fullscreen: fullscreen,
       });
+    });
+
+    it('should switch grid display mode to single in fullscreen and restore grid on exit', () => {
+      const api = createCardAPI();
+      const provider = mock<FullscreenProvider>();
+      vi.mocked(FullscreenProviderFactory.create).mockReturnValue(provider);
+
+      new FullscreenManager(api);
+      const handler = vi.mocked(FullscreenProviderFactory.create).mock.calls[0][1];
+
+      vi.mocked(api.getViewManager().getView).mockReturnValue(
+        new View({ view: 'live', camera: 'camera.sala_02', displayMode: 'grid' }),
+      );
+      provider.isInFullscreen.mockReturnValue(true);
+      handler();
+
+      expect(api.getViewManager().setViewByParameters).toHaveBeenCalledWith({
+        params: {
+          displayMode: 'single',
+        },
+      });
+
+      vi.mocked(api.getViewManager().getView).mockReturnValue(
+        new View({ view: 'live', camera: 'camera.sala_02', displayMode: 'single' }),
+      );
+      provider.isInFullscreen.mockReturnValue(false);
+      handler();
+
+      expect(api.getViewManager().setViewByParameters).toHaveBeenLastCalledWith({
+        params: {
+          displayMode: 'grid',
+        },
+      });
+    });
+
+    it('should not change display mode when already in single mode', () => {
+      const api = createCardAPI();
+      const provider = mock<FullscreenProvider>();
+      vi.mocked(FullscreenProviderFactory.create).mockReturnValue(provider);
+
+      new FullscreenManager(api);
+      const handler = vi.mocked(FullscreenProviderFactory.create).mock.calls[0][1];
+
+      vi.mocked(api.getViewManager().getView).mockReturnValue(
+        new View({ view: 'live', displayMode: 'single' }),
+      );
+
+      provider.isInFullscreen.mockReturnValue(true);
+      handler();
+      provider.isInFullscreen.mockReturnValue(false);
+      handler();
+
+      expect(api.getViewManager().setViewByParameters).not.toHaveBeenCalled();
+    });
+
+    it('should not restore grid on exit if view is already grid or null', () => {
+      const api = createCardAPI();
+      const provider = mock<FullscreenProvider>();
+      vi.mocked(FullscreenProviderFactory.create).mockReturnValue(provider);
+
+      new FullscreenManager(api);
+      const handler = vi.mocked(FullscreenProviderFactory.create).mock.calls[0][1];
+
+      vi.mocked(api.getViewManager().getView).mockReturnValue(
+        new View({ view: 'live', displayMode: 'grid' }),
+      );
+      provider.isInFullscreen.mockReturnValue(true);
+      handler();
+
+      vi.mocked(api.getViewManager().setViewByParameters).mockClear();
+      provider.isInFullscreen.mockReturnValue(false);
+      handler();
+      expect(api.getViewManager().setViewByParameters).not.toHaveBeenCalled();
+
+      // Re-enter from grid, then exit with null view.
+      provider.isInFullscreen.mockReturnValue(true);
+      handler();
+      vi.mocked(api.getViewManager().setViewByParameters).mockClear();
+      vi.mocked(api.getViewManager().getView).mockReturnValue(null);
+      provider.isInFullscreen.mockReturnValue(false);
+      handler();
+
+      expect(api.getViewManager().setViewByParameters).not.toHaveBeenCalled();
     });
   });
 
