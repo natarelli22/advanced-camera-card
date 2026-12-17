@@ -26,6 +26,9 @@ export class AdvancedCameraCardMediaGrid extends LitElement {
   @property({ attribute: false })
   public displayConfig?: ViewDisplayConfig;
 
+  @property({ attribute: false })
+  public fullscreen?: boolean;
+
   private _controller: MediaGridController | null = null;
   private _refSlot: Ref<HTMLSlotElement> = createRef();
 
@@ -68,7 +71,8 @@ export class AdvancedCameraCardMediaGrid extends LitElement {
   }
 
   private _updateFullscreenState(): void {
-    const fullscreenSelected = this._isInFullscreen() && !!this.selected;
+    const isFullscreen = this.fullscreen ?? this._isInFullscreen();
+    const fullscreenSelected = isFullscreen && !!this.selected;
     const changed = this.hasAttribute('fullscreen-selected') !== fullscreenSelected;
 
     this.toggleAttribute('fullscreen-selected', fullscreenSelected);

@@ -482,6 +482,7 @@ export class AdvancedCameraCard extends LitElement {
               .rawConfig=${this._controller.getConfigManager().getRawConfig()}
               .configManager=${this._controller.getConfigManager()}
               .hide=${!!issueToRender}
+              .fullscreen=${this._controller.getFullscreenManager().isInFullscreen()}
               .microphoneManager=${this._controller.getMicrophoneManager()}
               .microphoneState=${this._controller.getMicrophoneManager().getState()}
               .call=${this._controller.getCallManager().getCall() ?? undefined}

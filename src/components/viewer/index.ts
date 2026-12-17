@@ -53,6 +53,9 @@ export class AdvancedCameraCardViewer extends LitElement {
   @property({ attribute: false })
   public viewItemManager?: ViewItemManager;
 
+  @property({ attribute: false })
+  public fullscreen?: boolean;
+
   @property({ attribute: 'empty', reflect: true, type: Boolean })
   public isEmpty = false;
 
@@ -96,6 +99,7 @@ export class AdvancedCameraCardViewer extends LitElement {
       .cameraManager=${this.cameraManager}
       .cardWideConfig=${this.cardWideConfig}
       .viewItemManager=${this.viewItemManager}
+      .fullscreen=${this.fullscreen}
     >
     </advanced-camera-card-viewer-grid>`;
   }

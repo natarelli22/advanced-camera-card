@@ -61,6 +61,9 @@ export class AdvancedCameraCardLiveGrid extends LitElement {
   @property({ type: Boolean, reflect: true })
   public locked?: boolean;
 
+  @property({ attribute: false })
+  public fullscreen?: boolean;
+
   @property({ attribute: false, hasChanged: contentsChanged })
   public triggeredCameraIDs?: Set<string>;
 
@@ -136,6 +139,7 @@ export class AdvancedCameraCardLiveGrid extends LitElement {
       <advanced-camera-card-media-grid
         .selected=${this.viewManagerEpoch?.manager.getView()?.camera}
         .displayConfig=${this.liveConfig?.display}
+        .fullscreen=${this.fullscreen}
         @advanced-camera-card:media-grid:selected=${(
           ev: CustomEvent<MediaGridSelected>,
         ) => this._gridSelectCamera(ev.detail.selected)}

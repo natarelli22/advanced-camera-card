@@ -54,6 +54,9 @@ export class AdvancedCameraCardViewerGrid extends LitElement {
   @property({ attribute: false })
   public viewItemManager?: ViewItemManager;
 
+  @property({ attribute: false })
+  public fullscreen?: boolean;
+
   private _shouldShowControls(filterCamera?: string): boolean {
     if (!filterCamera) {
       return true;
@@ -427,6 +430,7 @@ export class AdvancedCameraCardViewerGrid extends LitElement {
       <advanced-camera-card-media-grid
         .selected=${this.viewManagerEpoch?.manager.getView()?.camera}
         .displayConfig=${this.viewerConfig?.display}
+        .fullscreen=${this.fullscreen}
         @advanced-camera-card:media-grid:selected=${(
           ev: CustomEvent<MediaGridSelected>,
         ) => this._gridSelectCamera(ev.detail.selected)}

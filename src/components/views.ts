@@ -71,6 +71,9 @@ export class AdvancedCameraCardViews extends LitElement {
   public hide?: boolean;
 
   @property({ attribute: false })
+  public fullscreen?: boolean;
+
+  @property({ attribute: false })
   public microphoneManager?: MicrophoneManager;
 
   @property({ attribute: false })
@@ -245,6 +248,7 @@ export class AdvancedCameraCardViews extends LitElement {
               .cameraManager=${this.cameraManager}
               .cardWideConfig=${this.cardWideConfig}
               .viewItemManager=${this.viewItemManager}
+              .fullscreen=${this.fullscreen}
             >
             </advanced-camera-card-viewer>
           `
@@ -290,6 +294,7 @@ export class AdvancedCameraCardViews extends LitElement {
                 .call=${this.call}
                 .callConnecting=${this.callConnecting}
                 .locked=${this.locked}
+                .fullscreen=${this.fullscreen}
                 .triggeredCameraIDs=${this.triggeredCameraIDs}
                 class="${classMap(liveClasses)}"
               >

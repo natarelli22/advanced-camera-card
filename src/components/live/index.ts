@@ -65,6 +65,9 @@ export class AdvancedCameraCardLive extends LitElement {
   @property({ attribute: false })
   public locked?: boolean;
 
+  @property({ attribute: false })
+  public fullscreen?: boolean;
+
   @property({ attribute: false, hasChanged: contentsChanged })
   public triggeredCameraIDs?: Set<string>;
 
@@ -111,6 +114,7 @@ export class AdvancedCameraCardLive extends LitElement {
         .call=${this.call}
         .callConnecting=${this.callConnecting}
         .locked=${this.locked}
+        .fullscreen=${this.fullscreen}
         .triggeredCameraIDs=${this.triggeredCameraIDs}
       >
       </advanced-camera-card-live-grid>

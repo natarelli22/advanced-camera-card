@@ -66,6 +66,7 @@ slot {
 
 :host([fullscreen-selected]) {
   overflow: hidden;
+  background-color: var(--advanced-camera-card-media-background, #000000);
 }
 
 :host([fullscreen-selected]) slot {
