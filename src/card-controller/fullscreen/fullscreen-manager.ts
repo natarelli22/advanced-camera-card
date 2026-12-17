@@ -6,7 +6,6 @@ import type { FullscreenProvider } from './types';
 export class FullscreenManager {
   private _api: CardFullscreenAPI;
   private _provider: FullscreenProvider | null;
-  private _wasGridBeforeFullscreen = false;
 
   constructor(api: CardFullscreenAPI, provider?: FullscreenProvider) {
     this._api = api;
@@ -51,28 +50,6 @@ export class FullscreenManager {
 
   private _fullscreenHandler = (): void => {
     this._api.getExpandManager().setExpanded(false);
-
-    const isInFullscreen = this.isInFullscreen();
-    const viewManager = this._api.getViewManager();
-    const view = viewManager.getView();
-
-    if (isInFullscreen && view?.isGrid()) {
-      this._wasGridBeforeFullscreen = true;
-      viewManager.setViewByParameters({
-        params: {
-          displayMode: 'single',
-        },
-      });
-    } else if (!isInFullscreen && this._wasGridBeforeFullscreen) {
-      this._wasGridBeforeFullscreen = false;
-      if (view && !view.isGrid()) {
-        viewManager.setViewByParameters({
-          params: {
-            displayMode: 'grid',
-          },
-        });
-      }
-    }
 
     this._setConditionState();
 

@@ -12,6 +12,11 @@ import { createRef, ref, type Ref } from 'lit/directives/ref.js';
 import { MediaGridController } from '../components-lib/media-grid-controller.js';
 import type { ViewDisplayConfig } from '../config/schema/common/display.js';
 import mediaGridStyle from '../scss/media-grid.scss?inline';
+import { fireAdvancedCameraCardEvent } from '../utils/fire-advanced-camera-card-event.js';
+
+export interface MediaGridFullscreenEvent {
+  fullscreen: boolean;
+}
 
 @customElement('advanced-camera-card-media-grid')
 export class AdvancedCameraCardMediaGrid extends LitElement {
@@ -24,14 +29,78 @@ export class AdvancedCameraCardMediaGrid extends LitElement {
   private _controller: MediaGridController | null = null;
   private _refSlot: Ref<HTMLSlotElement> = createRef();
 
+  private _fullscreenHandler = (): void => {
+    this._updateFullscreenState();
+  };
+
+  private _isInFullscreen(): boolean {
+    const fsElement =
+      document.fullscreenElement ??
+      (
+        document as Document & {
+          webkitFullscreenElement?: Element;
+          webkitCurrentFullScreenElement?: Element;
+        }
+      ).webkitFullscreenElement ??
+      (
+        document as Document & {
+          webkitFullscreenElement?: Element;
+          webkitCurrentFullScreenElement?: Element;
+        }
+      ).webkitCurrentFullScreenElement;
+
+    if (!fsElement) {
+      return false;
+    }
+
+    if (fsElement === this) {
+      return true;
+    }
+
+    let current: Node | null = this.parentNode;
+    while (current) {
+      if (current === fsElement) {
+        return true;
+      }
+      current = current instanceof ShadowRoot ? current.host : current.parentNode;
+    }
+    return false;
+  }
+
+  private _updateFullscreenState(): void {
+    const fullscreenSelected = this._isInFullscreen() && !!this.selected;
+    const changed = this.hasAttribute('fullscreen-selected') !== fullscreenSelected;
+
+    this.toggleAttribute('fullscreen-selected', fullscreenSelected);
+    if (fullscreenSelected) {
+      this.scrollTop = 0;
+    }
+    this._controller?.setFullscreenSelected(fullscreenSelected);
+
+    if (changed) {
+      fireAdvancedCameraCardEvent<MediaGridFullscreenEvent>(
+        this,
+        'media-grid:fullscreen',
+        { fullscreen: fullscreenSelected },
+      );
+    }
+  }
+
   connectedCallback(): void {
     super.connectedCallback();
+
+    document.addEventListener('fullscreenchange', this._fullscreenHandler);
+    document.addEventListener('webkitfullscreenchange', this._fullscreenHandler);
+    this._updateFullscreenState();
 
     // Ensure the controller is recreated.
     this.requestUpdate();
   }
 
   disconnectedCallback(): void {
+    document.removeEventListener('fullscreenchange', this._fullscreenHandler);
+    document.removeEventListener('webkitfullscreenchange', this._fullscreenHandler);
+
     this._controller?.destroy();
     this._controller = null;
     super.disconnectedCallback();
@@ -56,6 +125,8 @@ export class AdvancedCameraCardMediaGrid extends LitElement {
     if (changedProps.has('displayConfig')) {
       this._controller?.setDisplayConfig(this.displayConfig ?? null);
     }
+
+    this._updateFullscreenState();
   }
 
   protected render(): TemplateResult | void {

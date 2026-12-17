@@ -246,9 +246,19 @@ describe('ViewTransitionPolicy', () => {
         });
         const config = api.getConfigManager().getConfig();
         if (config) {
-          (
-            config.media_viewer.controls.timeline as { window_seconds?: number }
-          ).window_seconds = undefined;
+          vi.mocked(api.getConfigManager().getConfig).mockReturnValue({
+            ...config,
+            media_viewer: {
+              ...config.media_viewer,
+              controls: {
+                ...config.media_viewer.controls,
+                timeline: {
+                  ...config.media_viewer.controls.timeline,
+                  window_seconds: undefined as unknown as number,
+                },
+              },
+            },
+          });
         }
         const view = createView({ view: 'live', camera: 'camera.office' });
 

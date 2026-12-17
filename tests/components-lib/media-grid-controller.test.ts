@@ -881,4 +881,56 @@ describe('MediaGridController', () => {
       ).toBe('');
     });
   });
+
+  describe('fullscreen selected isolation', () => {
+    it('should pause masonry layout while fullscreen selected and relayout on exit', () => {
+      const children = createChildren(['cam-1', 'cam-2']);
+      const parent = createParent({ children, width: 492 });
+      const controller = createController(parent, { selected: 'cam-1' });
+
+      (masonry.layout as { mockClear?: () => void })?.mockClear?.();
+      (masonry.option as { mockClear?: () => void })?.mockClear?.();
+
+      // Calling with false when already false is a no-op.
+      controller.setFullscreenSelected(false);
+      expect(masonry.layout).not.toHaveBeenCalled();
+
+      controller.setFullscreenSelected(true);
+      // Repeated call with true is a no-op.
+      controller.setFullscreenSelected(true);
+
+      // Host resize, cell resize, and selection do not trigger masonry layout during fullscreen.
+      setLayoutSize(parent, { width: 1920 });
+      triggerResizeObserver('host');
+      triggerResizeObserver('cell');
+      controller.selectCell('cam-2');
+
+      expect(children[0].hasAttribute('unselected')).toBe(true);
+      expect(children[1].hasAttribute('selected')).toBe(true);
+      expect(masonry.layout).not.toHaveBeenCalled();
+
+      // Exiting fullscreen refreshes width and runs layout immediately.
+      setLayoutSize(parent, { width: 600 });
+      controller.setFullscreenSelected(false);
+
+      expect(masonry.option).toHaveBeenCalledWith({ columnWidth: 199 });
+      expect(masonry.layout).toHaveBeenCalledTimes(1);
+    });
+
+    it('should skip width update on exit when host width is 0', () => {
+      const children = createChildren(['cam-1', 'cam-2']);
+      const parent = createParent({ children, width: 492 });
+      const controller = createController(parent, { selected: 'cam-1' });
+
+      controller.setFullscreenSelected(true);
+      (masonry.layout as { mockClear?: () => void })?.mockClear?.();
+      (masonry.option as { mockClear?: () => void })?.mockClear?.();
+
+      setLayoutSize(parent, { width: 0 });
+      controller.setFullscreenSelected(false);
+
+      expect(masonry.option).toHaveBeenCalledWith({ columnWidth: 245 });
+      expect(masonry.layout).toHaveBeenCalledTimes(1);
+    });
+  });
 });

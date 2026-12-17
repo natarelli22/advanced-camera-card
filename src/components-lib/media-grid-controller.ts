@@ -50,6 +50,7 @@ export class MediaGridController {
   private _masonry: ExtendedMasonry | null = null;
   private _displayConfig: ViewDisplayConfig | null = null;
   private _hostWidth: number;
+  private _fullscreenSelected = false;
   private _idAttribute: string;
   private _widthFactorAttribute: string;
 
@@ -108,6 +109,25 @@ export class MediaGridController {
       this._removeChildEventListeners(child);
     }
     this._gridContents.clear();
+  }
+
+  public setFullscreenSelected(enabled: boolean): void {
+    if (this._fullscreenSelected === enabled) {
+      return;
+    }
+    this._fullscreenSelected = enabled;
+    if (enabled) {
+      this._throttledLayout.cancel();
+      return;
+    }
+
+    const width = getLayoutSize(this._host).width;
+    if (width > 0) {
+      this._hostWidth = width;
+    }
+    this._setCellSizeStyles();
+    this._masonry?.option?.({ columnWidth: this._getColumnSize() });
+    this._forceLayout();
   }
 
   public setDisplayConfig(displayConfig: ViewDisplayConfig | null): void {
@@ -199,6 +219,9 @@ export class MediaGridController {
   }
 
   protected _forceLayout(): void {
+    if (this._fullscreenSelected) {
+      return;
+    }
     // Cancel possible pending layout
     this._throttledLayout.cancel();
 
@@ -285,6 +308,9 @@ export class MediaGridController {
   // width and triggering an infinite resize oscillation.
   // See: https://github.com/dermotduffy/advanced-camera-card/issues/2306
   private _applyCellSize(): void {
+    if (this._fullscreenSelected) {
+      return;
+    }
     this._setCellSizeStyles();
     this._masonry?.option?.({ columnWidth: this._getColumnSize() });
     this._throttledLayout();
@@ -316,7 +342,9 @@ export class MediaGridController {
   }
 
   private _cellResizeHandler(): void {
-    this._throttledLayout();
+    if (!this._fullscreenSelected) {
+      this._throttledLayout();
+    }
   }
 
   private _addChildEventListeners(child: MediaGridChild): void {

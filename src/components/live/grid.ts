@@ -6,7 +6,7 @@ import {
   type PropertyValues,
   type TemplateResult,
 } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
+import { customElement, property, state } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 
 import type { CameraManager } from '../../camera-manager/manager.js';
@@ -22,6 +22,7 @@ import type { HomeAssistant } from '../../ha/types.js';
 import liveGridStyle from '../../scss/live-grid.scss?inline';
 import { contentsChanged } from '../../utils/basic.js';
 import { getLiveGridCameraIDs } from '../../view/layout.js';
+import type { MediaGridFullscreenEvent } from '../media-grid.js';
 
 import './carousel.js';
 
@@ -63,6 +64,9 @@ export class AdvancedCameraCardLiveGrid extends LitElement {
   @property({ attribute: false, hasChanged: contentsChanged })
   public triggeredCameraIDs?: Set<string>;
 
+  @state()
+  private _gridFullscreen = false;
+
   private _renderCarousel(cameraID?: string): TemplateResult {
     const view = this.viewManagerEpoch?.manager.getView();
     const carouselCameraID = cameraID ?? view?.camera;
@@ -81,6 +85,7 @@ export class AdvancedCameraCardLiveGrid extends LitElement {
         .stateWatcher=${this.stateWatcher}
         .viewManagerEpoch=${this.viewManagerEpoch}
         .viewFilterCameraID=${cameraID}
+        .showNextPreviousInGrid=${this._gridFullscreen}
         .autoHeight=${!cameraID}
         .liveConfig=${this.liveConfig}
         .cardWideConfig=${this.cardWideConfig}
@@ -134,6 +139,11 @@ export class AdvancedCameraCardLiveGrid extends LitElement {
         @advanced-camera-card:media-grid:selected=${(
           ev: CustomEvent<MediaGridSelected>,
         ) => this._gridSelectCamera(ev.detail.selected)}
+        @advanced-camera-card:media-grid:fullscreen=${(
+          ev: CustomEvent<MediaGridFullscreenEvent>,
+        ) => {
+          this._gridFullscreen = ev.detail.fullscreen;
+        }}
       >
         ${[...cameraIDs].map((cameraID) => this._renderCarousel(cameraID))}
       </advanced-camera-card-media-grid>

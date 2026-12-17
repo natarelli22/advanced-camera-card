@@ -98,6 +98,9 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
   @property({ attribute: false })
   public viewFilterCameraID?: string;
 
+  @property({ attribute: false })
+  public showNextPreviousInGrid = false;
+
   // Whether this carousel automatically sets its own height (via
   // MediaHeightController) to fit the media it shows. Counter-example: A grid
   // cell is sized by its grid instead.
@@ -339,7 +342,12 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
       : [];
     const view = this.viewManagerEpoch?.manager.getView();
 
-    if (this.viewFilterCameraID || cameraIDs.length <= 1 || !view || !this.hass) {
+    if (
+      (this.viewFilterCameraID && !this.showNextPreviousInGrid) ||
+      cameraIDs.length <= 1 ||
+      !view ||
+      !this.hass
+    ) {
       return {};
     }
 

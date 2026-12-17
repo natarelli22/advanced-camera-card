@@ -63,3 +63,26 @@
 slot {
   display: block;
 }
+
+:host([fullscreen-selected]) {
+  overflow: hidden;
+}
+
+:host([fullscreen-selected]) slot {
+  height: 100% !important;
+}
+
+:host([fullscreen-selected]) ::slotted(:not([selected])) {
+  display: none !important;
+}
+
+:host([fullscreen-selected]) ::slotted([selected]) {
+  position: static !important;
+  left: auto !important;
+  top: auto !important;
+  transform: none !important;
+  width: 100% !important;
+  height: 100% !important;
+  border: none !important;
+  border-radius: 0px !important;
+}
